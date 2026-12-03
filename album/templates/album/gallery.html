@@ -1,0 +1,16 @@
+{% extends "album/base.html" %}
+
+{% block title %}Galería · Mesa {{ table.number }}{% endblock %}
+
+{% block content %}
+{% include "album/_guest_nav.html" %}
+<header class="hero hero-compact">
+  <p class="eyebrow">Galería compartida</p>
+  <h1>Álbum del casamiento</h1>
+  <p class="lead">Fotos aprobadas de todas las mesas.</p>
+</header>
+
+<section class="panel panel-gallery">
+  {% include "album/_gallery.html" with photos=photos %}
+</section>
+{% endblock %}

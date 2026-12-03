@@ -1,0 +1,17 @@
+{% extends "album/base.html" %}
+
+{% block title %}Galería cerrada · Mesa {{ table.number }}{% endblock %}
+
+{% block content %}
+{% include "album/_guest_nav.html" %}
+<header class="hero hero-compact">
+  <p class="eyebrow">Galería compartida</p>
+  <h1>Todavía no está abierta</h1>
+  <p class="lead">La galería se va a abrir después de la fiesta.</p>
+</header>
+
+<section class="notice notice-closed">
+  <strong>Mientras tanto</strong>
+  <p>Si las subidas están abiertas, podés sumar tus fotos desde la página de tu mesa.</p>
+</section>
+{% endblock %}

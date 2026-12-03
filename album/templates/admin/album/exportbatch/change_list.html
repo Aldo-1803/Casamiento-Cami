@@ -1,0 +1,57 @@
+{% extends "admin/change_list.html" %}
+
+{% block object-tools %}
+  <div class="object-tools">
+    <form method="post" action="{% url 'admin:album_exportbatch_generate' %}">
+      {% csrf_token %}
+      <button
+        type="submit"
+        class="button"
+        {% if not approved_count and not current_batch %}disabled title="No hay fotos aprobadas"{% endif %}
+      >
+        {% if current_batch %}
+          {% if current_is_stale %}Regenerar ZIP (desactualizado){% else %}Regenerar ZIP{% endif %}
+        {% else %}
+          Generar ZIP
+        {% endif %}
+      </button>
+    </form>
+  </div>
+  {{ block.super }}
+{% endblock %}
+
+{% block content %}
+  <div class="module" style="margin-bottom: 18px; padding: 14px 16px;">
+    <p style="margin: 0 0 6px;">
+      <strong>Originales aprobados:</strong> {{ approved_count }}.
+      El ZIP incluye solo originales aprobados, sin recomprimir, más un
+      <code>manifest.json</code> con SHA-256.
+    </p>
+    {% if current_batch %}
+      <p style="margin: 0 0 6px;">
+        <strong>ZIP vigente:</strong>
+        {{ current_batch.created_at }} ·
+        {{ current_batch.approved_count }} foto{{ current_batch.approved_count|pluralize:"s" }} ·
+        {{ current_batch.archive_size|filesizeformat }}.
+        {% if current_is_stale %}
+          <strong style="color: #a15c1f;">La selección cambió: regeneralo.</strong>
+        {% endif %}
+      </p>
+      {% if current_batch.can_download %}
+        <p style="margin: 0;">
+          <a class="button" href="{% url 'admin:album_exportbatch_download' current_batch.pk %}">
+            Descargar ZIP vigente
+          </a>
+        </p>
+      {% endif %}
+    {% else %}
+      <p style="margin: 0;">Todavía no hay un ZIP generado.</p>
+    {% endif %}
+    <p style="margin: 8px 0 0; color: #666;">
+      Si falla una regeneración, el ZIP anterior sigue disponible.
+      Los originales pueden conservar metadatos como la ubicación.
+      Guardá una copia manualmente en Drive.
+    </p>
+  </div>
+  {{ block.super }}
+{% endblock %}

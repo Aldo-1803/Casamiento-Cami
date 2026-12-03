@@ -1,0 +1,65 @@
+databases:
+  - name: casamiento-db
+    databaseName: casamiento
+    user: casamiento
+
+services:
+  - type: web
+    name: casamiento-album
+    runtime: python
+    buildCommand: bash build.sh
+    startCommand: gunicorn config.wsgi:application -c gunicorn.conf.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.7"
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        sync: false
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        sync: false
+      - key: DJANGO_LOG_LEVEL
+        value: INFO
+      - key: POSTGRES_DB
+        fromDatabase:
+          name: casamiento-db
+          property: database
+      - key: POSTGRES_USER
+        fromDatabase:
+          name: casamiento-db
+          property: user
+      - key: POSTGRES_PASSWORD
+        fromDatabase:
+          name: casamiento-db
+          property: password
+      - key: POSTGRES_HOST
+        fromDatabase:
+          name: casamiento-db
+          property: host
+      - key: POSTGRES_PORT
+        fromDatabase:
+          name: casamiento-db
+          property: port
+      - key: POSTGRES_SSLMODE
+        value: require
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_ENDPOINT_URL
+        sync: false
+      - key: R2_REGION
+        value: auto
+      - key: PHOTO_MAX_FILE_SIZE
+        value: "20971520"
+      - key: PHOTO_MAX_BATCH_SIZE
+        value: "99614720"
+      - key: WEB_CONCURRENCY
+        value: "2"
+      - key: GUNICORN_TIMEOUT
+        value: "300"

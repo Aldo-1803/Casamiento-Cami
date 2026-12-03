@@ -1,0 +1,384 @@
+(function () {
+  "use strict";
+
+  const form = document.getElementById("upload-form");
+  if (!form) {
+    return;
+  }
+
+  const input = document.getElementById("photos");
+  const button = document.getElementById("upload-button");
+  const clearButton = document.getElementById("clear-button");
+  const info = document.getElementById("selection-info");
+  const results = document.getElementById("upload-results");
+  const quotaMeter = document.getElementById("quota-meter-fill");
+
+  let remainingPhotos = parseInt(form.dataset.remaining, 10) || 0;
+  let maxPhotos = parseInt(form.dataset.max, 10) || 0;
+  let uploading = false;
+  let retryFailed = false;
+  let uploadsEnabled = true;
+
+  function selectedFiles() {
+    return Array.from(input.files || []);
+  }
+
+  function updateQuotaDisplay() {
+    document.querySelectorAll(".js-remaining").forEach(function (element) {
+      element.textContent = String(remainingPhotos);
+    });
+    document.querySelectorAll(".js-max").forEach(function (element) {
+      element.textContent = String(maxPhotos);
+    });
+    form.dataset.remaining = String(remainingPhotos);
+    form.dataset.max = String(maxPhotos);
+    if (quotaMeter) {
+      quotaMeter.style.width = (maxPhotos > 0 ? 100 * remainingPhotos / maxPhotos : 0) + "%";
+    }
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, function (character) {
+      return {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      }[character];
+    });
+  }
+
+  function plural(count, singular, pluralWord) {
+    return count === 1 ? singular : pluralWord;
+  }
+
+  function updateButtonLabel() {
+    if (uploading) {
+      button.textContent = "Subiendo...";
+    } else {
+      button.textContent = retryFailed ? "Reenviar fallidas" : "Subir fotos";
+    }
+  }
+
+  function updateSelection() {
+    const count = selectedFiles().length;
+    const tooMany = count > remainingPhotos;
+    if (!uploadsEnabled) {
+      info.textContent = "Las subidas están cerradas. Volvé al inicio para ver la galería.";
+    } else if (count === 0 && remainingPhotos <= 0) {
+      info.textContent = "Ya usaste todo tu cupo. No podés subir más fotos.";
+    } else if (count === 0) {
+      info.textContent = "No seleccionaste fotos todavía.";
+    } else if (tooMany) {
+      if (remainingPhotos === 0) {
+        info.textContent = "Ya usaste todo tu cupo. No podés subir más fotos.";
+      } else {
+        info.textContent =
+          "Seleccionaste " + count + " fotos, pero te quedan " +
+          remainingPhotos + ". Quitá algunas antes de enviar.";
+      }
+    } else if (retryFailed) {
+      info.textContent =
+        "Quedaron seleccionadas " + count + " foto" + plural(count, "", "s") +
+        " fallida" + plural(count, "", "s") + " para reenviar.";
+    } else {
+      info.textContent =
+        "Seleccionaste " + count + " foto" + plural(count, "", "s") +
+        ". Te quedan " + remainingPhotos + " de tu cupo total de " +
+        maxPhotos + ".";
+    }
+    info.classList.toggle("error-text", tooMany);
+    button.disabled =
+      uploading || count === 0 || tooMany || remainingPhotos <= 0 || !uploadsEnabled;
+    clearButton.hidden = count === 0;
+    updateButtonLabel();
+  }
+
+  function setUploading(value) {
+    uploading = value;
+    button.disabled = value;
+    updateButtonLabel();
+  }
+
+  function setInputFiles(files) {
+    try {
+      if (typeof DataTransfer === "undefined") {
+        return false;
+      }
+      const transfer = new DataTransfer();
+      files.forEach(function (file) {
+        transfer.items.add(file);
+      });
+      input.files = transfer.files;
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function resultActions(canUploadMore, retainedFailed) {
+    const homeUrl = form.dataset.homeUrl || "/";
+    const actions = [];
+    if (retainedFailed && canUploadMore) {
+      actions.push(
+        '<button type="button" class="button button-small" data-retry-failed>' +
+        "Reenviar fallidas</button>"
+      );
+    }
+    if (canUploadMore) {
+      const moreClass = retainedFailed ? " button-secondary" : "";
+      actions.push(
+        '<a class="button button-small' + moreClass + '" href="#subir-fotos" ' +
+        "data-upload-more>Subir más fotos</a>"
+      );
+    } else {
+      actions.push(
+        '<a class="button button-small" href="' + escapeHtml(homeUrl) +
+        '">Volver al inicio</a>'
+      );
+    }
+    return '<div class="result-actions">' + actions.join("") + "</div>";
+  }
+
+  function renderResults(data, options) {
+    const settings = options || {};
+    const canUploadMore = uploadsEnabled && remainingPhotos > 0;
+    const retainedFailed = Boolean(settings.retainedFailed) && canUploadMore;
+    const parts = [];
+
+    parts.push('<section class="upload-result" aria-labelledby="upload-result-title">');
+    parts.push('<div class="upload-result-heading">');
+    parts.push('<h3 id="upload-result-title">Resultado del envío</h3>');
+    parts.push(
+      '<p class="quota-summary">Cupo restante: <strong class="js-remaining">' +
+      remainingPhotos + '</strong> de <strong class="js-max">' + maxPhotos +
+      "</strong>.</p>"
+    );
+    parts.push("</div>");
+
+    if (data.error) {
+      parts.push('<div class="alert alert-error">' + escapeHtml(data.error) + "</div>");
+    }
+
+    if (data.saved && data.saved.length) {
+      const savedCount = data.saved.length;
+      parts.push(
+        '<div class="alert alert-success"><strong>' + savedCount + "</strong> foto" +
+        plural(savedCount, "", "s") + " guardada" + plural(savedCount, "", "s") +
+        " y pendiente" + plural(savedCount, "", "s") + " de revisión.</div>"
+      );
+      parts.push("<h4>Guardadas</h4>");
+      parts.push(
+        '<ul class="result-list">' + data.saved.map(function (item) {
+          return '<li class="result-ok">✓ ' + escapeHtml(item.name) + "</li>";
+        }).join("") + "</ul>"
+      );
+    }
+
+    if (data.failed && data.failed.length) {
+      const failedCount = data.failed.length;
+      parts.push(
+        '<div class="alert alert-error"><strong>' + failedCount + "</strong> foto" +
+        plural(failedCount, "", "s") + " " +
+        plural(failedCount, "no se pudo", "no se pudieron") + " guardar.</div>"
+      );
+      parts.push("<h4>Fallidas</h4>");
+      parts.push(
+        '<ul class="result-list">' + data.failed.map(function (item) {
+          return '<li class="result-fail">✗ ' + escapeHtml(item.name) + ": " +
+            escapeHtml(item.error) + "</li>";
+        }).join("") + "</ul>"
+      );
+      if (retainedFailed) {
+        parts.push(
+          '<p class="retry-hint">Quedaron seleccionadas ' + failedCount + " foto" +
+          plural(failedCount, "", "s") + " fallida" + plural(failedCount, "", "s") +
+          " para reenviar.</p>"
+        );
+      } else if (canUploadMore) {
+        parts.push(
+          '<p class="retry-hint">Las fotos fallidas no consumen cupo. ' +
+          "Elegilas de nuevo desde el selector si querés reintentarlas.</p>"
+        );
+      } else if (!uploadsEnabled) {
+        parts.push(
+          '<p class="retry-hint">Las fotos fallidas no consumen cupo. ' +
+          "Las subidas están cerradas.</p>"
+        );
+      } else {
+        parts.push(
+          '<p class="retry-hint">Las fotos fallidas no consumen cupo, pero no ' +
+          "queda cupo para reintentarlas.</p>"
+        );
+      }
+    }
+
+    parts.push(resultActions(canUploadMore, retainedFailed));
+    parts.push("</section>");
+    results.innerHTML = parts.join("");
+    updateQuotaDisplay();
+
+    if (typeof results.scrollIntoView === "function") {
+      results.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }
+
+  function clearSelection() {
+    input.value = "";
+    retryFailed = false;
+    updateSelection();
+  }
+
+  input.addEventListener("change", function () {
+    // A manual selection starts a new batch. Remove the previous result and
+    // its "retry failed" action so it cannot be confused with these files.
+    retryFailed = false;
+    results.innerHTML = "";
+    updateSelection();
+  });
+
+  clearButton.addEventListener("click", function () {
+    clearSelection();
+    results.innerHTML = "";
+  });
+
+  results.addEventListener("click", function (event) {
+    const retryButton = event.target.closest("[data-retry-failed]");
+    if (retryButton) {
+      event.preventDefault();
+      if (typeof form.requestSubmit === "function") {
+        form.requestSubmit();
+      } else {
+        form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+      }
+      return;
+    }
+
+    const moreLink = event.target.closest("[data-upload-more]");
+    if (moreLink) {
+      event.preventDefault();
+      clearSelection();
+      results.innerHTML = "";
+      const uploadSection = document.getElementById("subir-fotos");
+      if (uploadSection && typeof uploadSection.scrollIntoView === "function") {
+        uploadSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      if (typeof input.focus === "function") {
+        input.focus({ preventScroll: true });
+      }
+    }
+  });
+
+  form.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    if (uploading) {
+      return;
+    }
+    const files = selectedFiles();
+    if (!files.length) {
+      info.textContent = "Seleccioná al menos una foto.";
+      info.classList.add("error-text");
+      return;
+    }
+    if (files.length > remainingPhotos) {
+      updateSelection();
+      return;
+    }
+
+    setUploading(true);
+    const formData = new FormData();
+    files.forEach(function (file) {
+      formData.append("photos", file);
+    });
+    const csrfToken = form.querySelector('input[name="csrfmiddlewaretoken"]').value;
+
+    try {
+      const response = await fetch(form.dataset.uploadUrl, {
+        method: "POST",
+        body: formData,
+        headers: {
+          "X-CSRFToken": csrfToken,
+          "Accept": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
+        credentials: "same-origin",
+      });
+
+      let data;
+      try {
+        data = await response.json();
+      } catch (error) {
+        throw new Error("El servidor devolvió una respuesta inesperada.");
+      }
+
+      if (typeof data.remaining === "number") {
+        remainingPhotos = data.remaining;
+      }
+      if (typeof data.max_photos === "number") {
+        maxPhotos = data.max_photos;
+      }
+      if (typeof data.uploads_enabled === "boolean") {
+        uploadsEnabled = data.uploads_enabled;
+      }
+      updateQuotaDisplay();
+
+      const failedIndices = new Set();
+      (data.failed || []).forEach(function (item) {
+        if (Number.isInteger(item.index)) {
+          failedIndices.add(item.index);
+        }
+      });
+      const failedFiles = files.filter(function (file, index) {
+        return failedIndices.has(index);
+      });
+      const savedCount = data.saved ? data.saved.length : 0;
+      const hasFailed = Boolean(data.failed && data.failed.length);
+      const canUploadMore = uploadsEnabled && remainingPhotos > 0;
+      const canRetainFailed =
+        hasFailed &&
+        canUploadMore &&
+        failedFiles.length > 0 &&
+        failedFiles.length <= remainingPhotos;
+      let retainedFailed = false;
+
+      if (canRetainFailed) {
+        if (savedCount > 0) {
+          retainedFailed = setInputFiles(failedFiles);
+          if (!retainedFailed) {
+            clearSelection();
+          }
+        } else {
+          // Every submitted file failed, so the current selection is exactly
+          // the set that can be retried.
+          retainedFailed = failedFiles.length === files.length;
+        }
+        retryFailed = retainedFailed;
+      } else if (savedCount > 0 || hasFailed) {
+        // Never keep saved photos selected. If there are more failed photos
+        // than remaining quota, ask the guest to choose which ones to retry.
+        clearSelection();
+      } else {
+        // The request was rejected before processing (quota, closed uploads,
+        // etc.). Keep the selection so the guest can adjust it.
+        updateSelection();
+      }
+
+      renderResults(data, { retainedFailed: retainedFailed });
+      updateSelection();
+    } catch (error) {
+      renderResults(
+        {
+          error: error.message || "No se pudo enviar. Revisá la conexión e intentá de nuevo.",
+        },
+        { retainedFailed: retryFailed }
+      );
+    } finally {
+      setUploading(false);
+      updateSelection();
+    }
+  });
+
+  updateQuotaDisplay();
+  updateSelection();
+})();

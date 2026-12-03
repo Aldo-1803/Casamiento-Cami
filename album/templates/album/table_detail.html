@@ -1,0 +1,135 @@
+{% extends "album/base.html" %}
+{% load static %}
+
+{% block title %}Mesa {{ table.number }} · {{ config.title }}{% endblock %}
+
+{% block content %}
+{% include "album/_guest_nav.html" %}
+<header class="hero hero-table">
+  <p class="eyebrow">Álbum colaborativo</p>
+  <h1>Mesa {{ table.number }}</h1>
+  <div class="mission">
+    <h2>La misión de tu mesa</h2>
+    <p>{{ table.mission|linebreaksbr }}</p>
+  </div>
+</header>
+
+{% if config.is_published %}
+  <section class="panel panel-gallery">
+    <div class="section-heading">
+      <div>
+        <h2>Galería compartida</h2>
+        <p class="muted">Fotos aprobadas de todas las mesas.</p>
+      </div>
+      <a class="link" href="{% url 'album:gallery' table.token %}">Ver completa</a>
+    </div>
+    {% include "album/_gallery.html" with photos=photos %}
+  </section>
+{% else %}
+  <section class="notice notice-closed">
+    <strong>La galería está cerrada.</strong>
+    <p>Se va a abrir después de la fiesta. Mientras tanto, si querés, podés sumar tus fotos.</p>
+  </section>
+{% endif %}
+
+<section class="notice quota-notice" aria-live="polite">
+  <div class="quota-head">
+    <p class="quota-label">Fotos disponibles</p>
+    <p class="quota-count">
+      <strong class="js-remaining">{{ remaining }}</strong>
+      <span class="quota-of">de <strong class="js-max">{{ config.max_photos_per_submission }}</strong></span>
+    </p>
+  </div>
+  <div class="quota-meter" aria-hidden="true">
+    <span id="quota-meter-fill" style="width: {% widthratio remaining config.max_photos_per_submission 100 %}%"></span>
+  </div>
+  <p class="quota-copy">El cupo es acumulado por invitado para todo el casamiento.</p>
+</section>
+
+{% if config.uploads_enabled %}
+  {% if remaining > 0 %}
+    <section class="panel panel-upload" id="subir-fotos">
+      <p class="section-kicker">Tu aporte</p>
+      <h2>Subir fotos</h2>
+      <p class="muted">
+        Participar es opcional. Podés subir hasta
+        <strong class="js-remaining">{{ remaining }}</strong>
+        foto{{ remaining|pluralize:"s" }} ahora. Las fotos fallidas no consumen cupo.
+      </p>
+      <form
+        id="upload-form"
+        method="post"
+        action="{% url 'album:upload_photos' table.token %}"
+        enctype="multipart/form-data"
+        data-remaining="{{ remaining }}"
+        data-max="{{ config.max_photos_per_submission }}"
+        data-upload-url="{% url 'album:upload_photos' table.token %}"
+        data-home-url="{% url 'album:table_detail' table.token %}"
+      >
+        {% csrf_token %}
+        <label class="file-picker" for="photos">
+          <span class="file-picker-icon" aria-hidden="true"></span>
+          <span class="file-picker-title">Elegir fotos</span>
+          <span class="file-picker-hint">Podés seleccionar varias a la vez</span>
+          <input
+            type="file"
+            id="photos"
+            name="photos"
+            accept="image/*"
+            multiple
+          >
+        </label>
+        <p id="selection-info" class="selection-info" aria-live="polite">Elegí las fotos y después presioná «Subir fotos».</p>
+        <div class="button-row">
+          <button id="upload-button" type="submit">Subir fotos</button>
+          <button id="clear-button" type="button" class="button-secondary" hidden>Limpiar selección</button>
+        </div>
+      </form>
+      <div id="upload-results" class="results" aria-live="polite">
+        {% include "album/_upload_results.html" with results=upload_results error=upload_error %}
+      </div>
+      <p class="fine-print">
+        Formatos: JPEG, PNG, WebP, HEIC/HEIF. Las fotos quedan pendientes de revisión.
+      </p>
+    </section>
+  {% else %}
+    <section class="notice notice-closed quota-empty">
+      <strong>Ya no te quedan fotos disponibles.</strong>
+      {% if guest.used_photos > config.max_photos_per_submission %}
+        <p>
+          El máximo total se ajustó a {{ config.max_photos_per_submission }}
+          foto{{ config.max_photos_per_submission|pluralize:"s" }} y ya usaste
+          {{ guest.used_photos }}. Tus fotos anteriores se conservan, pero no podés subir más.
+        </p>
+      {% else %}
+        <p>
+          Usaste {{ guest.used_photos }} de {{ config.max_photos_per_submission }}
+          foto{{ config.max_photos_per_submission|pluralize:"s" }}. Tus fotos anteriores se conservan
+          y no podés subir más.
+        </p>
+      {% endif %}
+    </section>
+    {% if upload_results or upload_error %}
+      <div id="upload-results" class="results" aria-live="polite">
+        {% include "album/_upload_results.html" with results=upload_results error=upload_error %}
+      </div>
+    {% endif %}
+  {% endif %}
+{% else %}
+  <section class="notice">
+    <strong>Las subidas están cerradas.</strong>
+    <p>Ya no se pueden enviar fotos nuevas. La galería sigue disponible si el álbum está publicado.</p>
+  </section>
+  {% if upload_results or upload_error %}
+    <div id="upload-results" class="results" aria-live="polite">
+      {% include "album/_upload_results.html" with results=upload_results error=upload_error %}
+    </div>
+  {% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {% if config.uploads_enabled and remaining > 0 %}
+    <script src="{% static 'album/upload.js' %}" defer></script>
+  {% endif %}
+{% endblock %}

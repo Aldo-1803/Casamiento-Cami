@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+db.sqlite3
+private_media/
+media/
+staticfiles/
+.env
+.env.production
+.env.*.local
+.DS_Store
+Thumbs.db

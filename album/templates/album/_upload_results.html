@@ -1,0 +1,64 @@
+{% if error or results %}
+  <section class="upload-result" aria-labelledby="upload-result-title">
+    <div class="upload-result-heading">
+      <div>
+        <p class="result-kicker">Envío</p>
+        <h3 id="upload-result-title">Resultado del envío</h3>
+      </div>
+      <p class="quota-summary">
+        Cupo restante: <strong class="js-remaining">{{ remaining }}</strong>
+        de <strong class="js-max">{{ config.max_photos_per_submission }}</strong>.
+      </p>
+    </div>
+
+    {% if error %}
+      <div class="alert alert-error">{{ error }}</div>
+    {% endif %}
+
+    {% if results %}
+      {% if results.saved %}
+        <div class="alert alert-success">
+          <strong>{{ results.saved|length }}</strong> foto{{ results.saved|length|pluralize:"s" }}
+          guardada{{ results.saved|length|pluralize:"s" }} y pendiente{{ results.saved|length|pluralize:"s" }} de revisión.
+        </div>
+        <h4>Guardadas</h4>
+        <ul class="result-list">
+          {% for item in results.saved %}
+            <li class="result-ok"><span aria-hidden="true">✓</span> {{ item.name }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+
+      {% if results.failed %}
+        <div class="alert alert-error">
+          <strong>{{ results.failed|length }}</strong> foto{{ results.failed|length|pluralize:"s" }}
+          {% if results.failed|length == 1 %}no se pudo{% else %}no se pudieron{% endif %} guardar.
+        </div>
+        <h4>Fallidas</h4>
+        <ul class="result-list">
+          {% for item in results.failed %}
+            <li class="result-fail"><span aria-hidden="true">✗</span> {{ item.name }}: {{ item.error }}</li>
+          {% endfor %}
+        </ul>
+        <p class="retry-hint">
+          {% if config.uploads_enabled and remaining > 0 %}
+            Las fotos fallidas no consumen cupo. Si tu navegador no las conserva
+            seleccionadas, elegilas de nuevo desde el selector.
+          {% elif not config.uploads_enabled %}
+            Las fotos fallidas no consumen cupo. Las subidas están cerradas.
+          {% else %}
+            Las fotos fallidas no consumen cupo, pero no queda cupo para reintentarlas.
+          {% endif %}
+        </p>
+      {% endif %}
+    {% endif %}
+
+    <div class="result-actions">
+      {% if config.uploads_enabled and remaining > 0 %}
+        <a class="button button-small" href="#subir-fotos" data-upload-more>Subir más fotos</a>
+      {% else %}
+        <a class="button button-small" href="{% url 'album:table_detail' table.token %}">Volver al inicio</a>
+      {% endif %}
+    </div>
+  </section>
+{% endif %}

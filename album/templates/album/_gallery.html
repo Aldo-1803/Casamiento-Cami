@@ -1,0 +1,30 @@
+{% if photos.object_list %}
+  <div class="gallery-grid">
+    {% for photo in photos %}
+      <a class="gallery-item" href="{% url 'album:photo_display' photo.pk %}" target="_blank" rel="noopener">
+        <img
+          src="{% url 'album:photo_thumb' photo.pk %}"
+          alt="Foto de la mesa {{ photo.table.number }}"
+          loading="lazy"
+        >
+        <span class="photo-table">Mesa {{ photo.table.number }}</span>
+      </a>
+    {% endfor %}
+  </div>
+  {% if photos.has_other_pages %}
+    <nav class="pagination" aria-label="Paginación de la galería">
+      {% if photos.has_previous %}
+        <a href="{{ gallery_base_url }}?page={{ photos.previous_page_number }}">← Anterior</a>
+      {% endif %}
+      <span>Página {{ photos.number }} de {{ photos.paginator.num_pages }}</span>
+      {% if photos.has_next %}
+        <a href="{{ gallery_base_url }}?page={{ photos.next_page_number }}">Siguiente →</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+{% else %}
+  <div class="empty-state">
+    <span class="empty-leaf" aria-hidden="true"></span>
+    <p class="empty">Todavía no hay fotos aprobadas.</p>
+  </div>
+{% endif %}

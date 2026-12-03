@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 340" fill="none">
+  <defs>
+    <g id="hoja">
+      <path d="M0 0C-14 -12 -18 -33 0 -54C18 -33 14 -12 0 0Z" fill="#A8B39A" fill-opacity=".42" stroke="#5B6647" stroke-opacity=".55" stroke-width="1.1"/>
+      <path d="M0 -5V-45" stroke="#5B6647" stroke-opacity=".35" stroke-width=".9" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <path d="M314 8C278 40 252 74 228 114C204 154 190 198 184 254" stroke="#5B6647" stroke-opacity=".6" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M246 88C258 82 270 84 280 92" stroke="#5B6647" stroke-opacity=".45" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M208 160C196 154 186 156 176 164" stroke="#5B6647" stroke-opacity=".45" stroke-width="1.2" stroke-linecap="round"/>
+  <use href="#hoja" transform="translate(296 30) rotate(-48) scale(.85)"/>
+  <use href="#hoja" transform="translate(276 56) rotate(118) scale(.72)"/>
+  <use href="#hoja" transform="translate(258 82) rotate(-56) scale(.95)"/>
+  <use href="#hoja" transform="translate(240 108) rotate(122) scale(.8)"/>
+  <use href="#hoja" transform="translate(224 134) rotate(-50) scale(.9)"/>
+  <use href="#hoja" transform="translate(210 162) rotate(126) scale(.76)"/>
+  <use href="#hoja" transform="translate(199 192) rotate(-44) scale(.82)"/>
+  <use href="#hoja" transform="translate(192 222) rotate(120) scale(.68)"/>
+  <use href="#hoja" transform="translate(186 250) rotate(-38) scale(.7)"/>
+  <circle cx="280" cy="92" r="2.6" fill="#8C9A79" fill-opacity=".7"/>
+  <circle cx="286" cy="88" r="1.8" fill="#A8B39A" fill-opacity=".8"/>
+  <circle cx="176" cy="164" r="2.4" fill="#8C9A79" fill-opacity=".6"/>
+</svg>
