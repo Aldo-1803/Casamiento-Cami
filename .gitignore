@@ -1,12 +1,12 @@
 .venv/
 __pycache__/
 *.pyc
-db.sqlite3
+db.sqlite3*
 private_media/
 media/
 staticfiles/
 .env
-.env.production
-.env.*.local
+.env.*
+!.env.production.example
 .DS_Store
 Thumbs.db

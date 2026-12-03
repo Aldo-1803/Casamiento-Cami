@@ -1,5 +1,7 @@
-from pathlib import Path
 import os
+import re
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -37,7 +39,11 @@ def require_env(names: tuple[str, ...], *, context: str) -> None:
 
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip() or DEV_SECRET_KEY
-DEBUG = env_bool("DJANGO_DEBUG", True)
+RENDER_EXTERNAL_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
+ON_RENDER = bool(RENDER_EXTERNAL_HOSTNAME) or env_bool("RENDER")
+DEBUG = env_bool("DJANGO_DEBUG", not ON_RENDER)
+if ON_RENDER and DEBUG:
+    raise ImproperlyConfigured("DJANGO_DEBUG debe estar desactivado en Render.")
 if not DEBUG and SECRET_KEY == DEV_SECRET_KEY:
     raise ImproperlyConfigured(
         "Configurá DJANGO_SECRET_KEY con una clave segura cuando DJANGO_DEBUG=False."
@@ -48,7 +54,6 @@ CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 # Render exposes this variable automatically. It lets the service boot with a
 # sensible host and CSRF origin even before the custom domain is configured.
-RENDER_EXTERNAL_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
 if RENDER_EXTERNAL_HOSTNAME:
     if RENDER_EXTERNAL_HOSTNAME not in ALLOWED_HOSTS:
         ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
@@ -66,9 +71,35 @@ POSTGRES_USER = os.environ.get("POSTGRES_USER", "").strip()
 POSTGRES_PASSWORD = os.environ.get("POSTGRES_PASSWORD", "").strip()
 POSTGRES_HOST = os.environ.get("POSTGRES_HOST", "").strip()
 POSTGRES_PORT = os.environ.get("POSTGRES_PORT", "5432").strip() or "5432"
-POSTGRES_SSLMODE = os.environ.get(
-    "POSTGRES_SSLMODE", "require" if not DEBUG else "prefer"
-).strip() or "prefer"
+POSTGRES_SSLMODE = os.environ.get("POSTGRES_SSLMODE", "").strip() or (
+    "prefer" if DEBUG else "require"
+)
+
+# Render's Blueprint supplies the internal connection string as a single value.
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+if DATABASE_URL:
+    try:
+        db_url = urlsplit(DATABASE_URL)
+        if (
+            db_url.scheme not in {"postgres", "postgresql"}
+            or not db_url.hostname
+            or not db_url.path.lstrip("/")
+            or db_url.query
+            or db_url.fragment
+        ):
+            raise ValueError
+        POSTGRES_DB = unquote(db_url.path.lstrip("/"))
+        POSTGRES_USER = unquote(db_url.username or "")
+        POSTGRES_PASSWORD = unquote(db_url.password or "")
+        POSTGRES_HOST = db_url.hostname
+        POSTGRES_PORT = str(db_url.port or 5432)
+        if not POSTGRES_USER or not POSTGRES_PASSWORD:
+            raise ValueError
+    except ValueError:
+        raise ImproperlyConfigured(
+            "DATABASE_URL debe ser la URL PostgreSQL interna con usuario y contraseña; "
+            "configurá SSL por separado con POSTGRES_SSLMODE."
+        ) from None
 
 R2_BUCKET = os.environ.get("R2_BUCKET", "").strip()
 R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
@@ -79,14 +110,19 @@ R2_REGION = os.environ.get("R2_REGION", "auto").strip() or "auto"
 if not DEBUG:
     # Production is deliberately strict: no silent SQLite or local-disk
     # fallback. A misconfigured deploy must fail at boot, not at the wedding.
-    require_env(
-        ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_HOST"),
-        context="PostgreSQL (producción)",
-    )
+    if not DATABASE_URL:
+        require_env(
+            ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_HOST"),
+            context="PostgreSQL (producción)",
+        )
     require_env(
         ("R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT_URL"),
         context="Cloudflare R2 (producción)",
     )
+    if not re.fullmatch(r"https://[a-z0-9-]+(?:\.(?:eu|fedramp))?\.r2\.cloudflarestorage\.com/?", R2_ENDPOINT_URL):
+        raise ImproperlyConfigured("R2_ENDPOINT_URL debe ser el endpoint HTTPS de la API de Cloudflare R2.")
+    R2_ENDPOINT_URL = R2_ENDPOINT_URL.rstrip("/")
+
 # Local development: SQLite. Production: PostgreSQL (required above).
 if POSTGRES_DB:
     missing_postgres = [
@@ -194,7 +230,6 @@ STORAGES = {
 if not DEBUG:
     MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
     STORAGES["staticfiles"]["BACKEND"] = "whitenoise.storage.CompressedManifestStaticFilesStorage"
-    WHITENOISE_MAX_AGE = env_int("WHITENOISE_MAX_AGE", 31536000)
 
 # Production R2/S3: the bucket must stay private. The private storage refuses to
 # generate public URLs; originals and exports are served only by Django views.
@@ -261,7 +296,6 @@ if not DEBUG:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool("DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", True)
     SECURE_HSTS_PRELOAD = env_bool("DJANGO_SECURE_HSTS_PRELOAD", True)
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-    USE_X_FORWARDED_HOST = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SECURE_REFERRER_POLICY = "same-origin"
     X_FRAME_OPTIONS = "DENY"

@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from album.services.exports import cleanup_old_exports
 
@@ -21,6 +21,8 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        if options["days"] < 1:
+            raise CommandError("--days debe ser al menos 1.")
         count = cleanup_old_exports(
             days=options["days"],
             dry_run=options["dry_run"],

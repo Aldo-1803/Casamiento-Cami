@@ -1,22 +1,23 @@
 import os
 import subprocess
 import sys
+from unittest.mock import PropertyMock, patch
 
 from django.conf import settings
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from album.models import Photo
-from album.storage import PrivateMediaStorage, PrivateStorage
+from album.storage import PrivateMediaStorage, PrivateS3Storage, PrivateStorage
 from album.tests.base import BaseAlbumTestCase
 
 
 class ProductionSettingsTests(SimpleTestCase):
-    def _run_settings(self, **overrides):
+    def _run_settings(self, code="import config.settings", **overrides):
         env = {
             key: value
             for key, value in os.environ.items()
-            if not key.startswith(("DJANGO_", "POSTGRES_", "R2_"))
+            if not key.startswith(("DJANGO_", "POSTGRES_", "R2_", "RENDER")) and key != "DATABASE_URL"
         }
         env.update(
             {
@@ -26,11 +27,12 @@ class ProductionSettingsTests(SimpleTestCase):
         )
         env.update(overrides)
         return subprocess.run(
-            [sys.executable, "-c", "import config.settings"],
+            [sys.executable, "-c", code],
             cwd=settings.BASE_DIR,
             env=env,
             capture_output=True,
             text=True,
+            timeout=20,
         )
 
     @staticmethod
@@ -78,6 +80,32 @@ class ProductionSettingsTests(SimpleTestCase):
         result = self._run_settings(**self._production_env())
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_render_uses_internal_database_url_and_defaults_to_production(self):
+        env = {key: value for key, value in self._production_env().items() if key.startswith("R2_")}
+        result = self._run_settings(
+            "from config import settings as s; assert not s.DEBUG; "
+            "assert 'album.onrender.com' in s.ALLOWED_HOSTS; db = s.DATABASES['default']; "
+            "assert db['ENGINE'] == 'django.db.backends.postgresql'; "
+            "assert (db['HOST'], db['PASSWORD'], db['NAME'], db['OPTIONS']['sslmode']) "
+            "== ('db.internal', 'a@b', 'album', 'require'); "
+            "assert s.STORAGES['private']['BACKEND'] == 'album.storage.PrivateS3Storage'",
+            **env,
+            RENDER_EXTERNAL_HOSTNAME="album.onrender.com",
+            DJANGO_SECRET_KEY="test-production-secret-key",
+            DATABASE_URL="postgresql://album:a%40b@db.internal:5432/album",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_render_disallows_debug(self):
+        result = self._run_settings(RENDER="true", DJANGO_DEBUG="True")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DJANGO_DEBUG", result.stderr)
+
+    def test_production_rejects_public_or_non_r2_endpoints(self):
+        result = self._run_settings(**self._production_env(R2_ENDPOINT_URL="https://album.r2.dev"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("R2_ENDPOINT_URL", result.stderr)
+
     def test_private_storage_deconstruct_is_runtime_independent(self):
         path, args, kwargs = PrivateStorage().deconstruct()
         self.assertEqual(path, "album.storage.PrivateStorage")
@@ -89,6 +117,17 @@ class ProductionSettingsTests(SimpleTestCase):
         self.assertEqual(path, "album.storage.PrivateMediaStorage")
         self.assertEqual(args, [])
         self.assertEqual(kwargs, {})
+
+    def test_r2_download_returns_object_body_without_buffering_or_public_url(self):
+        storage = PrivateS3Storage(location="private")
+        with patch.object(PrivateS3Storage, "bucket", new_callable=PropertyMock) as bucket:
+            obj = bucket.return_value.Object.return_value
+            obj.get.return_value = {"Body": obj.body}
+            self.assertIs(storage.open_download("exports/album.zip"), obj.body)
+            bucket.return_value.Object.assert_called_once_with("private/exports/album.zip")
+            obj.body.read.assert_not_called()
+        with self.assertRaises(ValueError):
+            storage.url("exports/album.zip")
 
 
 class HealthCheckTests(TestCase):

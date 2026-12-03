@@ -2,47 +2,34 @@ databases:
   - name: casamiento-db
     databaseName: casamiento
     user: casamiento
+    ipAllowList: []
 
 services:
   - type: web
     name: casamiento-album
     runtime: python
+    plan: 1c-2g
     buildCommand: bash build.sh
+    preDeployCommand: python manage.py migrate --noinput
     startCommand: gunicorn config.wsgi:application -c gunicorn.conf.py
-    healthCheckPath: /healthz
+    healthCheckPath: /healthz/
     envVars:
       - key: PYTHON_VERSION
         value: "3.13.7"
       - key: DJANGO_DEBUG
         value: "False"
       - key: DJANGO_SECRET_KEY
-        generateValue: true
+        sync: false
       - key: DJANGO_ALLOWED_HOSTS
         sync: false
       - key: DJANGO_CSRF_TRUSTED_ORIGINS
         sync: false
       - key: DJANGO_LOG_LEVEL
         value: INFO
-      - key: POSTGRES_DB
+      - key: DATABASE_URL
         fromDatabase:
           name: casamiento-db
-          property: database
-      - key: POSTGRES_USER
-        fromDatabase:
-          name: casamiento-db
-          property: user
-      - key: POSTGRES_PASSWORD
-        fromDatabase:
-          name: casamiento-db
-          property: password
-      - key: POSTGRES_HOST
-        fromDatabase:
-          name: casamiento-db
-          property: host
-      - key: POSTGRES_PORT
-        fromDatabase:
-          name: casamiento-db
-          property: port
+          property: connectionString
       - key: POSTGRES_SSLMODE
         value: require
       - key: R2_BUCKET

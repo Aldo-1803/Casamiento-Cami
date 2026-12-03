@@ -43,7 +43,7 @@ http://127.0.0.1:8000/m/<token>/
 python manage.py test album -v 2
 ```
 
-La suite actual tiene **79 tests** y cubre, entre otros:
+La suite actual tiene **90 tests** y cubre, entre otros:
 
 - Cupo inicial 5 y cambio a 3 desde el admin.
 - Rechazo entero del lote que supera las fotos disponibles del invitado.
@@ -118,6 +118,10 @@ originales aprobados.
 - Si la regeneración falla, el ZIP anterior sigue vigente y disponible.
 - Si cambió la selección de aprobadas, el ZIP vigente se marca como
   **desactualizado** hasta regenerarlo.
+- La generación desde el admin es síncrona. Para un ZIP grande, usá
+  `python manage.py export_originals --username <administrador-autorizado>`
+  desde la shell y descargalo luego desde el admin. Los originales pueden
+  conservar metadatos como la ubicación.
 - Los novios guardan manualmente una copia en su Drive.
 
 Limpieza de ZIP no vigentes:
@@ -148,11 +152,7 @@ DJANGO_SECRET_KEY=...
 DJANGO_ALLOWED_HOSTS=album.example.com
 DJANGO_CSRF_TRUSTED_ORIGINS=https://album.example.com
 
-POSTGRES_DB=...
-POSTGRES_USER=...
-POSTGRES_PASSWORD=...
-POSTGRES_HOST=...
-POSTGRES_PORT=5432
+DATABASE_URL=postgresql://usuario:contrasena@host-interno:5432/casamiento
 POSTGRES_SSLMODE=require
 
 R2_BUCKET=...
@@ -162,7 +162,9 @@ R2_ENDPOINT_URL=https://<account-id>.r2.cloudflarestorage.com
 R2_REGION=auto
 ```
 
-`build.sh` ejecuta `collectstatic` y `migrate`. En la primera puesta en marcha:
+Render inyecta `DATABASE_URL` desde PostgreSQL. `build.sh` ejecuta
+`collectstatic`; Render aplica `migrate` en el paso previo al arranque.
+En la primera puesta en marcha:
 
 ```bash
 python manage.py createsuperuser
@@ -170,8 +172,8 @@ python manage.py check --deploy
 python manage.py check_storage
 ```
 
-No ejecutar `seed_demo` en producción. Las 8 mesas y los QR definitivos se
-crean después de validar la URL estable.
+`seed_demo` está limitado al desarrollo local. Los 8 QR definitivos se crean
+después de validar la URL estable y el flujo completo.
 
 ## HEIC / HEIF y validación pendiente
 
@@ -188,8 +190,9 @@ No generar los QR definitivos hasta completar:
 3. Celular real con datos móviles.
 4. HEIC real de iPhone.
 5. Generación y descarga del ZIP desde el admin, con hashes verificados.
-6. Copia manual del ZIP en Drive.
-7. Prueba de los ocho QR con la URL final.
+
+Después, generar y escanear los ocho QR con la URL final. La copia definitiva
+del ZIP se guarda manualmente en Drive.
 
 ## Notas de seguridad
 

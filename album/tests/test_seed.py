@@ -1,12 +1,19 @@
 import io
 
-from django.core.management import call_command
-from django.test import TestCase
+from django.core.management import CommandError, call_command
+from django.test import TestCase, override_settings
 
 from album.models import AlbumConfig, Table
 
 
 class SeedDemoTests(TestCase):
+    @override_settings(DEBUG=False)
+    def test_seed_does_not_populate_production(self):
+        with self.assertRaises(CommandError):
+            call_command("seed_demo")
+        self.assertFalse(Table.objects.exists())
+
+    @override_settings(DEBUG=True)
     def test_seed_creates_two_tables_with_distinct_missions_and_keeps_tokens(self):
         output = io.StringIO()
         call_command("seed_demo", stdout=output)
@@ -26,6 +33,7 @@ class SeedDemoTests(TestCase):
         self.assertEqual(Table.objects.count(), 2)
         self.assertIn("/m/", output.getvalue())
 
+    @override_settings(DEBUG=True)
     def test_seed_preserves_edited_mission_and_active_state(self):
         call_command("seed_demo", stdout=io.StringIO())
         table = Table.objects.get(number=1)

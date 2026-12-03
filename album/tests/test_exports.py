@@ -2,14 +2,19 @@ import hashlib
 import io
 import json
 import zipfile
+from unittest.mock import patch
 
+from botocore.response import StreamingBody
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.files.storage import storages
+from django.core.management import CommandError, call_command
+from django.test import Client
 from django.urls import reverse
 
 from album.models import ExportBatch, Photo
-from album.services.exports import ExportError, generate_export
+from album.services.exports import ExportError, _store_archive, generate_export
+from album.storage import PrivateMediaStorage
 from album.tests.base import BaseAlbumTestCase
 
 User = get_user_model()
@@ -61,6 +66,7 @@ class ExportServiceTests(ExportTestMixin, BaseAlbumTestCase):
                 ("aprobada.jpg", (120, 80, 60)),
                 ("aprobada.heic", (80, 140, 100), "HEIC"),
                 ("rechazada.jpg", (20, 20, 20)),
+                ("pendiente.jpg", (30, 30, 30)),
             ]
         )
         self.approve(photos[0])
@@ -97,6 +103,7 @@ class ExportServiceTests(ExportTestMixin, BaseAlbumTestCase):
                 with photo.original.open("rb") as original:
                     original_bytes = original.read()
                 self.assertEqual(archive.read(item["archived_as"]), original_bytes)
+                self.assertEqual(archive.getinfo(item["archived_as"]).compress_type, zipfile.ZIP_STORED)
                 self.assertEqual(item["sha256"], photo.sha256)
                 self.assertEqual(item["size_bytes"], photo.size_bytes)
 
@@ -109,6 +116,7 @@ class ExportServiceTests(ExportTestMixin, BaseAlbumTestCase):
                 None,
             )
             self.assertIsNone(rejected_entry)
+            self.assertEqual(len(names), 4)  # Two originals, no derivatives, and two metadata files.
         finally:
             archive.close()
 
@@ -185,6 +193,47 @@ class ExportServiceTests(ExportTestMixin, BaseAlbumTestCase):
             generate_export(self.user)
         self.assertEqual(ExportBatch.objects.count(), 0)
 
+    def test_revoking_all_approvals_can_replace_the_zip_with_an_empty_selection(self):
+        photo, = self._upload_photos([("aprobada.jpg", (90, 90, 90))])
+        self.approve(photo)
+        first = generate_export(self.user)
+        Photo.objects.filter(pk=photo.pk).update(status=Photo.Status.REJECTED)
+
+        self.assertTrue(first.is_stale)
+        empty = generate_export(self.user)
+        _, archive = self._approved_zip(empty)
+        with archive:
+            self.assertEqual(set(archive.namelist()), {"manifest.json", "LEEME.txt"})
+            self.assertEqual(json.loads(archive.read("manifest.json"))["photos"], [])
+        self.assertFalse(empty.is_stale)
+
+    def test_selection_change_during_write_does_not_replace_the_previous_zip(self):
+        photo, = self._upload_photos([("aprobada.jpg", (90, 90, 90))])
+        self.approve(photo)
+        first = generate_export(self.user)
+
+        def store_then_reject(batch, *args, **kwargs):
+            _store_archive(batch, *args, **kwargs)
+            Photo.objects.filter(pk=photo.pk).update(status=Photo.Status.REJECTED)
+
+        with patch("album.services.exports._store_archive", side_effect=store_then_reject):
+            with self.assertRaisesMessage(ExportError, "La selección cambió durante la generación"):
+                generate_export(self.user)
+
+        first.refresh_from_db()
+        self.assertTrue(first.is_current)
+        self.assertTrue(first.is_stale)
+        self.assertTrue(first.archive.storage.exists(first.archive.name))
+        self.assertFalse(ExportBatch.objects.get(status=ExportBatch.Status.FAILED).archive)
+
+    def test_corrupt_original_is_not_published(self):
+        photo, = self._upload_photos([("aprobada.jpg", (90, 90, 90))])
+        self.approve(photo)
+        Photo.objects.filter(pk=photo.pk).update(sha256="0" * 64)
+        with self.assertRaisesMessage(ExportError, "no coincide con el SHA-256"):
+            generate_export(self.user)
+        self.assertFalse(ExportBatch.objects.filter(is_current=True).exists())
+
 
 class ExportAdminTests(ExportTestMixin, BaseAlbumTestCase):
     def setUp(self):
@@ -219,6 +268,10 @@ class ExportAdminTests(ExportTestMixin, BaseAlbumTestCase):
         batch = ExportBatch.objects.get()
         self.assertEqual(batch.status, ExportBatch.Status.READY)
 
+        change = self.client.get(reverse("admin:album_exportbatch_change", args=[batch.pk]))
+        self.assertContains(change, "Descargar ZIP")
+        self.assertNotContains(change, batch.archive.name)
+
         download = self.client.get(
             reverse("admin:album_exportbatch_download", args=[batch.pk])
         )
@@ -226,12 +279,51 @@ class ExportAdminTests(ExportTestMixin, BaseAlbumTestCase):
         self.assertEqual(download["Content-Type"], "application/zip")
         self.assertIn("attachment", download["Content-Disposition"])
         self.assertIn("originales-aprobados-", download["Content-Disposition"])
+        self.assertEqual(download["Content-Length"], str(batch.archive_size))
+        self.assertIn("no-store", download["Cache-Control"])
         archive = zipfile.ZipFile(io.BytesIO(b"".join(download.streaming_content)))
         try:
             self.assertIsNone(archive.testzip())
             self.assertIn("manifest.json", archive.namelist())
         finally:
             archive.close()
+            download.close()
+
+        Photo.objects.update(status=Photo.Status.REJECTED)
+        history = self.client.get(reverse("admin:album_exportbatch_changelist"))
+        self.assertContains(history, "Regenerar ZIP (desactualizado)")
+        self.assertContains(history, "Descargar ZIP vigente")
+
+    def test_download_streams_a_remote_body_without_seeking_and_closes_it(self):
+        batch = generate_export(self.allowed)
+        with batch.archive.open("rb") as stored:
+            data = stored.read()
+        file = io.BytesIO(data)
+        body = StreamingBody(file, len(data))
+        self.client.force_login(self.allowed)
+
+        with patch.object(PrivateMediaStorage, "open_download", return_value=body):
+            response = self.client.get(reverse("admin:album_exportbatch_download", args=[batch.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(file.tell(), 0)
+        self.assertEqual(b"".join(response.streaming_content), data)
+        response.close()
+        self.assertTrue(file.closed)
+
+    def test_generation_requires_post_and_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.allowed)
+        url = reverse("admin:album_exportbatch_generate")
+        self.assertEqual(client.get(url).status_code, 405)
+        self.assertEqual(client.post(url).status_code, 403)
+        self.assertFalse(ExportBatch.objects.exists())
+
+    def test_shell_fallback_checks_the_named_users_export_permission(self):
+        with self.assertRaises(CommandError):
+            call_command("export_originals", username=self.denied.get_username())
+        self.assertFalse(ExportBatch.objects.exists())
+        call_command("export_originals", username=self.allowed.get_username(), stdout=io.StringIO())
+        self.assertEqual(ExportBatch.objects.get(is_current=True).generated_by, self.allowed)
 
     def test_download_requires_permission_and_ready_batch(self):
         batch = generate_export(self.allowed)

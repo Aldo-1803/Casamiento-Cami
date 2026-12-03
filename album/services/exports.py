@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import re
 import tempfile
 import zipfile
 from datetime import timedelta
@@ -10,7 +11,7 @@ from django.core.files import File
 from django.db import transaction
 from django.utils import timezone
 
-from album.models import ExportBatch, Photo
+from album.models import AlbumConfig, ExportBatch, Photo
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ def selection_fingerprint(photos=None) -> str:
         digest.update(
             (
                 f"{photo.pk}|{photo.table_id}|{photo.sha256}|"
-                f"{photo.size_bytes}|{photo.original.name}\n"
+                f"{photo.table.number}|{photo.size_bytes}|{photo.original.name}\n"
             ).encode("utf-8")
         )
     return digest.hexdigest()
@@ -53,8 +54,8 @@ def _sha256_file(path: Path) -> str:
 
 
 def _safe_basename(photo) -> str:
-    name = Path(photo.original_filename or "").name.strip() or f"foto-{photo.pk}"
-    name = name.replace("\\", "_").replace("/", "_")
+    name = (photo.original_filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = re.sub(r'[<>:"|?*\x00-\x1f]', "_", name).strip(" .") or "foto"
     if len(name) > 120:
         suffix = Path(name).suffix[:12]
         name = name[: 120 - len(suffix)] + suffix
@@ -83,6 +84,7 @@ def _write_readme(archive, manifest):
         "Este ZIP contiene los archivos originales sin recomprimir.",
         "Los nombres de archivo incluyen el ID de la foto para evitar duplicados.",
         "manifest.json incluye tamaño y SHA-256 de cada original.",
+        "Los originales pueden conservar metadatos, incluida la ubicación.",
         "",
         "La copia de respaldo en Drive la guardan manualmente los novios.",
     ]
@@ -109,7 +111,7 @@ def _write_zip(photos, *, selection_hash, generated_at, generated_by, temp_path)
                 with photo.original.open("rb") as source:
                     digest = hashlib.sha256()
                     actual_size = 0
-                    with archive.open(info, "w") as target:
+                    with archive.open(info, "w", force_zip64=photo.size_bytes >= zipfile.ZIP64_LIMIT) as target:
                         while True:
                             chunk = source.read(ZIP_CHUNK_SIZE)
                             if not chunk:
@@ -128,7 +130,7 @@ def _write_zip(photos, *, selection_hash, generated_at, generated_by, temp_path)
                     f"El original de {photo.original_filename or photo.pk} "
                     "no coincide con el SHA-256 registrado."
                 )
-            if photo.size_bytes and actual_size != photo.size_bytes:
+            if actual_size != photo.size_bytes:
                 raise ExportError(
                     f"El tamaño del original de {photo.original_filename or photo.pk} "
                     "no coincide con el registrado."
@@ -180,7 +182,7 @@ def _store_archive(batch, temp_path: Path, *, generated_at):
 def generate_export(user) -> ExportBatch:
     """Create a new ready ZIP. The previous current ZIP is untouched on failure."""
     photos = list(approved_photos_queryset())
-    if not photos:
+    if not photos and not ExportBatch.objects.filter(is_current=True).exists():
         raise ExportError("No hay fotos aprobadas para exportar.")
 
     fingerprint = selection_fingerprint(photos)
@@ -195,6 +197,7 @@ def generate_export(user) -> ExportBatch:
     )
 
     try:
+        AlbumConfig.load()
         with tempfile.TemporaryDirectory(prefix="album-export-") as temp_dir:
             temp_path = Path(temp_dir) / "originales-aprobados.zip"
             archive_sha256, archive_size, total_bytes = _write_zip(
@@ -207,23 +210,21 @@ def generate_export(user) -> ExportBatch:
             _store_archive(batch, temp_path, generated_at=generated_at)
 
         with transaction.atomic():
-            previous = (
-                ExportBatch.objects.select_for_update()
-                .filter(is_current=True)
-                .exclude(pk=batch.pk)
-                .first()
+            # Lock a stable row, even when there is no previous ZIP yet.
+            AlbumConfig.objects.select_for_update().get(pk=1)
+            if fingerprint != selection_fingerprint():
+                raise ExportError("La selección cambió durante la generación. Volvé a intentarlo.")
+            published_at = timezone.now()
+            ExportBatch.objects.filter(is_current=True).update(
+                is_current=False, superseded_at=published_at
             )
-            if previous is not None:
-                previous.is_current = False
-                previous.superseded_at = generated_at
-                previous.save(update_fields=["is_current", "superseded_at"])
 
             batch.status = ExportBatch.Status.READY
             batch.is_current = True
             batch.archive_sha256 = archive_sha256
             batch.archive_size = archive_size
             batch.total_bytes = total_bytes
-            batch.generated_at = generated_at
+            batch.generated_at = published_at
             batch.failure_reason = ""
             batch.save(
                 update_fields=[
@@ -238,17 +239,20 @@ def generate_export(user) -> ExportBatch:
                 ]
             )
     except Exception as exc:
-        logger.exception("No se pudo generar el ZIP de originales aprobados")
+        if not isinstance(exc, ExportError):
+            logger.exception("No se pudo generar el ZIP de originales aprobados")
         try:
             if batch.archive and batch.archive.name:
                 batch.archive.delete(save=False)
         except Exception:
             logger.exception("No se pudo borrar el ZIP parcial")
-        batch.archive = ""
         batch.is_current = False
         batch.status = ExportBatch.Status.FAILED
         batch.generated_at = None
-        batch.failure_reason = str(exc)[:2000] or exc.__class__.__name__
+        batch.failure_reason = (
+            str(exc)[:2000] if isinstance(exc, ExportError)
+            else "Falló la generación. Revisá el registro del servidor."
+        )
         batch.save(
             update_fields=[
                 "archive",
@@ -270,7 +274,10 @@ def generate_export(user) -> ExportBatch:
 def cleanup_old_exports(*, days: int, dry_run: bool = False) -> int:
     """Delete non-current exports older than ``days``. Returns affected rows."""
     cutoff = timezone.now() - timedelta(days=days)
-    queryset = ExportBatch.objects.filter(created_at__lt=cutoff).exclude(is_current=True)
+    queryset = (
+        ExportBatch.objects.filter(created_at__lt=cutoff, is_current=False)
+        .exclude(status=ExportBatch.Status.PENDING)
+    )
     count = 0
     for batch in queryset.iterator():
         if dry_run:
@@ -281,6 +288,7 @@ def cleanup_old_exports(*, days: int, dry_run: bool = False) -> int:
                 batch.archive.delete(save=False)
             except Exception:
                 logger.exception("No se pudo borrar el ZIP %s", batch.pk)
+                continue
         batch.delete()
         count += 1
     return count

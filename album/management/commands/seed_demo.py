@@ -1,4 +1,5 @@
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 
 from album.models import AlbumConfig, Table
 
@@ -26,6 +27,8 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        if not settings.DEBUG or settings.DATABASES["default"]["ENGINE"] != "django.db.backends.sqlite3":
+            raise CommandError("seed_demo es solo para el desarrollo local con SQLite.")
         config = AlbumConfig.load()
         base_url = options["base_url"].rstrip("/")
         tables = []
