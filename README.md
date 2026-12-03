@@ -120,7 +120,8 @@ originales aprobados.
   **desactualizado** hasta regenerarlo.
 - La generación desde el admin es síncrona. Para un ZIP grande, usá
   `python manage.py export_originals --username <administrador-autorizado>`
-  desde la shell y descargalo luego desde el admin. Los originales pueden
+  desde tu equipo con el [entorno Neon/R2 de producción](docs/DEPLOY.md#4-crear-el-primer-administrador-sin-shell-de-render)
+  y descargalo luego desde el admin. Los originales pueden
   conservar metadatos como la ubicación.
 - Los novios guardan manualmente una copia en su Drive.
 
@@ -131,46 +132,20 @@ python manage.py cleanup_exports --days 7 --dry-run
 python manage.py cleanup_exports --days 7
 ```
 
-## Producción: Render + PostgreSQL + R2
+## Producción: Render Free + Neon Free + R2
 
-La guía completa está en [`docs/DEPLOY.md`](docs/DEPLOY.md). Resumen:
-
-- Django en Render, con Gunicorn y WhiteNoise.
-- PostgreSQL gestionado por Render.
-- Cloudflare R2 privado para fotos y ZIP.
-- `render.yaml`, `build.sh`, `gunicorn.conf.py` y `.env.production.example`
-  quedan preparados en el repositorio.
+Creá un Web Service manual siguiendo [`docs/DEPLOY.md`](docs/DEPLOY.md). No
+apliques `render.yaml`: ese Blueprint crea una base de Render y un servicio web
+pago. El despliegue manual usa PostgreSQL externo en Neon y R2 privado para
+fotos y ZIP.
 
 Con `DJANGO_DEBUG=False` la aplicación **no arranca** si falta PostgreSQL o R2.
 Esto evita un fallback silencioso a SQLite o al disco efímero de Render.
 
-Variables principales:
-
-```text
-DJANGO_DEBUG=False
-DJANGO_SECRET_KEY=...
-DJANGO_ALLOWED_HOSTS=album.example.com
-DJANGO_CSRF_TRUSTED_ORIGINS=https://album.example.com
-
-DATABASE_URL=postgresql://usuario:contrasena@host-interno:5432/casamiento
-POSTGRES_SSLMODE=require
-
-R2_BUCKET=...
-R2_ACCESS_KEY_ID=...
-R2_SECRET_ACCESS_KEY=...
-R2_ENDPOINT_URL=https://<account-id>.r2.cloudflarestorage.com
-R2_REGION=auto
-```
-
-Render inyecta `DATABASE_URL` desde PostgreSQL. `build.sh` ejecuta
-`collectstatic`; Render aplica `migrate` en el paso previo al arranque.
-En la primera puesta en marcha:
-
-```bash
-python manage.py createsuperuser
-python manage.py check --deploy
-python manage.py check_storage
-```
+Las variables `POSTGRES_*` y R2 están en [`.env.production.example`](.env.production.example).
+No definas `DATABASE_URL` para Neon. En Render Free, el build aplica las
+migraciones; el primer administrador se crea desde una terminal local que
+apunta a Neon, porque Render Free no tiene Shell.
 
 `seed_demo` está limitado al desarrollo local. Los 8 QR definitivos se crean
 después de validar la URL estable y el flujo completo.
@@ -204,4 +179,4 @@ del ZIP se guarda manualmente en Drive.
 - Los originales no se exponen a los invitados.
 - El ZIP solo lo genera y descarga un administrador autorizado.
 - Proteger `/admin/` con Cloudflare Access o una allowlist.
-- Activar backups/PITR de PostgreSQL y no usar planes gratuitos para el evento.
+- Revisar los límites de los planes Free, la recuperación de Neon y el arranque en frío antes del evento.
