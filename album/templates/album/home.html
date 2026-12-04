@@ -20,20 +20,13 @@
   {% else %}
     <p>El álbum estará disponible después del casamiento.</p>
   {% endif %}
-  {% if not config.uploads_enabled %}
+  <div class="button-row">
+    <a class="button" href="{% url 'album:public_gallery' %}">Ver álbum</a>
+  </div>
+  {% if config.uploads_enabled %}
+    <p class="muted">Escaneá el QR de tu mesa para ver tu misión y compartir tus fotos.</p>
+  {% else %}
     <p>Ya no se pueden subir fotos.</p>
-  {% endif %}
-  {% if config.is_published or config.uploads_enabled %}
-    <p class="muted">
-      Escaneá el QR de tu mesa para
-      {% if not config.is_published %}
-        ver tu misión y compartir tus fotos.
-      {% elif config.uploads_enabled %}
-        ver las fotos y compartir las tuyas.
-      {% else %}
-        ver las fotos.
-      {% endif %}
-    </p>
   {% endif %}
 </section>
 

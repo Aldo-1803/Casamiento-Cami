@@ -193,8 +193,7 @@ def health(request):
 
 def home(request):
     config = AlbumConfig.load()
-    # The root page is a local convenience. Do not publish bearer tokens in
-    # production; guests should arrive through their table QR.
+    # Only expose table links in development. In production, uploads start at the table QR.
     tables = Table.objects.filter(is_active=True).order_by("number") if settings.DEBUG else Table.objects.none()
     return render(
         request,
@@ -229,30 +228,25 @@ def table_detail(request, token):
 
 
 @require_GET
-def gallery(request, token):
-    table = _table_or_404(token)
+def gallery(request, token=None):
+    table = _table_or_404(token) if token is not None else None
     config = AlbumConfig.load()
-    guest, guest_created = _guest_from_request(request)
-    if not config.is_published:
-        response = render(
-            request,
-            "album/gallery_closed.html",
-            {"table": table, "config": config},
+    context = {"table": table, "config": config}
+    if config.is_published:
+        paginator = Paginator(_approved_photos(), GALLERY_PAGE_SIZE)
+        context["photos"] = paginator.get_page(request.GET.get("page"))
+        context["gallery_base_url"] = (
+            reverse("album:gallery", args=[table.token]) if table else reverse("album:public_gallery")
         )
+        template = "album/gallery.html"
+    else:
+        template = "album/gallery_closed.html"
+    response = render(request, template, context)
+    response["Cache-Control"] = "private, no-store"
+    if table:
+        guest, guest_created = _guest_from_request(request)
         return _attach_guest_cookie(response, guest, guest_created)
-    paginator = Paginator(_approved_photos(), GALLERY_PAGE_SIZE)
-    photos_page = paginator.get_page(request.GET.get("page"))
-    response = render(
-        request,
-        "album/gallery.html",
-        {
-            "table": table,
-            "config": config,
-            "photos": photos_page,
-            "gallery_base_url": reverse("album:gallery", args=[table.token]),
-        },
-    )
-    return _attach_guest_cookie(response, guest, guest_created)
+    return response
 
 
 @require_POST

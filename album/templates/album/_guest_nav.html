@@ -1,6 +1,10 @@
 <nav class="guest-nav" aria-label="Navegación del álbum">
-  <a class="guest-nav-link" href="{% url 'album:table_detail' table.token %}">Inicio</a>
-  {% if config.is_published %}
-    <a class="guest-nav-link" href="{% url 'album:gallery' table.token %}">Álbum</a>
+  {% if table %}
+    <a class="guest-nav-link" href="{% url 'album:table_detail' table.token %}">Inicio</a>
+    {% if config.is_published %}
+      <a class="guest-nav-link" href="{% url 'album:gallery' table.token %}">Álbum</a>
+    {% endif %}
+  {% else %}
+    <a class="guest-nav-link" href="{% url 'album:home' %}">Volver a la portada</a>
   {% endif %}
 </nav>

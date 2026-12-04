@@ -67,6 +67,8 @@ En **Panel de los novios → Configuración del álbum** podés:
 - Ver la fecha de publicación.
 
 Aprobar fotos, publicar la galería y cerrar subidas son acciones independientes.
+El botón **Ver álbum** de la portada abre la galería sin QR. Para subir fotos,
+los invitados siguen entrando con el QR de su mesa.
 La galería solo muestra fotos aprobadas si el álbum está publicado; las URLs
 directas de fotos pendientes, rechazadas o de un álbum cerrado devuelven 404.
 

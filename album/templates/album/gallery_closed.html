@@ -1,17 +1,23 @@
 {% extends "album/base.html" %}
 
-{% block title %}Galería cerrada · Mesa {{ table.number }}{% endblock %}
+{% block title %}Álbum del casamiento{% if table %} · Mesa {{ table.number }}{% endif %}{% endblock %}
 
 {% block content %}
 {% include "album/_guest_nav.html" %}
 <header class="hero hero-compact">
   <p class="eyebrow">Galería compartida</p>
-  <h1>Todavía no está abierta</h1>
-  <p class="lead">La galería se va a abrir después de la fiesta.</p>
+  <h1>{% if table %}Todavía no está abierta{% else %}Álbum del casamiento{% endif %}</h1>
+  <p class="lead">El álbum estará disponible después del casamiento.</p>
 </header>
 
-<section class="notice notice-closed">
-  <strong>Mientras tanto</strong>
-  <p>Si las subidas están abiertas, podés sumar tus fotos desde la página de tu mesa.</p>
-</section>
+{% if config.uploads_enabled %}
+  <section class="notice notice-closed">
+    <strong>Mientras tanto</strong>
+    {% if table %}
+      <p>Podés sumar tus fotos desde la página de tu mesa.</p>
+    {% else %}
+      <p>Escaneá el QR de tu mesa para compartir tus fotos.</p>
+    {% endif %}
+  </section>
+{% endif %}
 {% endblock %}

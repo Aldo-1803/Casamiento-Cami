@@ -41,12 +41,8 @@ class HomeTests(TestCase):
 
     def test_guest_messages_follow_album_and_upload_states_independently(self):
         config = AlbumConfig.load()
-        for published, uploads, qr_instruction in (
-            (False, False, None),
-            (False, True, "ver tu misión y compartir tus fotos"),
-            (True, False, "ver las fotos"),
-            (True, True, "ver las fotos y compartir las tuyas"),
-        ):
+        gallery_url = reverse("album:public_gallery")
+        for published, uploads in ((False, False), (False, True), (True, False), (True, True)):
             with self.subTest(published=published, uploads=uploads):
                 config.is_published = published
                 config.uploads_enabled = uploads
@@ -60,11 +56,5 @@ class HomeTests(TestCase):
                     count=int(not published),
                 )
                 self.assertContains(response, "Ya no se pueden subir fotos.", count=int(not uploads))
-                if qr_instruction:
-                    self.assertContains(
-                        response,
-                        f'<p class="muted">Escaneá el QR de tu mesa para {qr_instruction}.</p>',
-                        html=True,
-                    )
-                else:
-                    self.assertNotContains(response, "QR de tu mesa")
+                self.assertContains(response, "Escaneá el QR de tu mesa", count=int(uploads))
+                self.assertContains(response, f'<a class="button" href="{gallery_url}">Ver álbum</a>')

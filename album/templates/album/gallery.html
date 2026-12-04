@@ -1,6 +1,6 @@
 {% extends "album/base.html" %}
 
-{% block title %}Galería · Mesa {{ table.number }}{% endblock %}
+{% block title %}Álbum del casamiento{% if table %} · Mesa {{ table.number }}{% endif %}{% endblock %}
 
 {% block content %}
 {% include "album/_guest_nav.html" %}

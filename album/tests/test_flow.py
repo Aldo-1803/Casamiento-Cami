@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.core.files.storage import storages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
@@ -196,6 +198,8 @@ class GalleryAccessTests(BaseAlbumTestCase):
             self.client.get(reverse("album:photo_display", args=[second_photo.pk])).status_code,
             404,
         )
+        public = self.client.get(reverse("album:public_gallery"))
+        self.assertNotContains(public, reverse("album:photo_thumb", args=[second_photo.pk]))
 
     def test_pending_and_rejected_photos_stay_404_when_published(self):
         pending = self.upload(self.table1, [self.jpeg_file("pendiente.jpg")])
@@ -206,7 +210,9 @@ class GalleryAccessTests(BaseAlbumTestCase):
         rejected_photo.save(update_fields=["status"])
 
         self.publish()
+        public = self.client.get(reverse("album:public_gallery"))
         for photo in (pending_photo, rejected_photo):
+            self.assertNotContains(public, reverse("album:photo_thumb", args=[photo.pk]))
             self.assertEqual(
                 self.client.get(reverse("album:photo_display", args=[photo.pk])).status_code,
                 404,
@@ -245,6 +251,40 @@ class GalleryAccessTests(BaseAlbumTestCase):
         response = self.client.get(reverse("album:gallery", args=[self.table1.token]))
         self.assertContains(response, "Todavía no está abierta")
         self.assertNotContains(response, reverse("album:photo_thumb", args=[self.photo.pk]))
+
+    def test_gallery_from_portada_respects_publication_without_requiring_a_qr(self):
+        gallery_url = reverse("album:public_gallery")
+        thumb_url = reverse("album:photo_thumb", args=[self.photo.pk])
+        visitor = Client()
+
+        for published in (False, True, False):
+            with self.subTest(published=published):
+                self.config.is_published = published
+                self.config.save()
+                response = visitor.get(gallery_url)
+                self.assertContains(response, thumb_url, count=int(published))
+                self.assertContains(
+                    response,
+                    "El álbum estará disponible después del casamiento.",
+                    count=int(not published),
+                )
+                self.assertContains(response, f'href="{reverse("album:home")}">Volver a la portada</a>')
+                self.assertNotContains(response, str(self.table1.token))
+                self.assertIn("no-store", response["Cache-Control"])
+
+    @patch("album.views.GALLERY_PAGE_SIZE", 1)
+    def test_public_gallery_pagination_stays_on_the_public_route(self):
+        upload = self.upload(self.table2, [self.jpeg_file("mesa-2.jpg")])
+        second_photo = self.approve(Photo.objects.get(pk=upload.json()["saved"][0]["id"]))
+        self.publish()
+        gallery_url = reverse("album:public_gallery")
+
+        first_page = self.client.get(gallery_url)
+        self.assertContains(first_page, f'href="{gallery_url}?page=2"')
+        self.assertContains(first_page, reverse("album:photo_thumb", args=[second_photo.pk]))
+        second_page = self.client.get(gallery_url, {"page": 2})
+        self.assertContains(second_page, f'href="{gallery_url}?page=1"')
+        self.assertContains(second_page, reverse("album:photo_thumb", args=[self.photo.pk]))
 
     def test_staff_can_preview_pending_photo(self):
         pending = self.upload(self.table1, [self.jpeg_file("pendiente-staff.jpg")])
