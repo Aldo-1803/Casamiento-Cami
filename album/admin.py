@@ -2,9 +2,10 @@ import logging
 from io import BytesIO
 
 import qrcode
+from django import forms
 from django.conf import settings
 from django.contrib import admin, messages
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import FileResponse, Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
@@ -32,6 +33,7 @@ class AlbumConfigAdmin(admin.ModelAdmin):
         "title",
         "wedding_date",
         "max_photos_per_submission",
+        "max_table_number",
         "uploads_enabled",
         "is_published",
         "published_at",
@@ -97,8 +99,25 @@ class GuestAdmin(admin.ModelAdmin):
         return False
 
 
+class TableAdminForm(forms.ModelForm):
+    def clean_number(self):
+        number = self.cleaned_data["number"]
+        if not self.instance._state.adding and number == self.instance.number:
+            return number
+
+        limit = AlbumConfig.load().max_table_number
+        if limit is not None and number > limit:
+            raise ValidationError(
+                "El número máximo de mesa configurado es %(limit)s.",
+                code="max_table_number",
+                params={"limit": limit},
+            )
+        return number
+
+
 @admin.register(Table)
 class TableAdmin(admin.ModelAdmin):
+    form = TableAdminForm
     change_form_template = "admin/album/table/change_form.html"
     list_filter = ("is_active",)
     search_fields = ("number", "mission")

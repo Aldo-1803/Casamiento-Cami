@@ -62,6 +62,9 @@ En **Panel de los novios → Configuración del álbum** podés:
 
 - Cargar la **fecha del casamiento**. Si la dejás vacía, no se muestra en la portada.
 - Cambiar el **máximo total de fotos por invitado** (1–20; inicial 5).
+- Fijar el **número máximo de mesa** al crear o renumerar mesas desde el admin.
+  Si lo dejás vacío (por defecto), no hay tope configurado. Bajar el máximo
+  no cambia las mesas guardadas ni invalida sus enlaces o QR.
 - Abrir o cerrar las subidas.
 - Publicar o despublicar la galería.
 - Ver la fecha de publicación.
@@ -150,7 +153,7 @@ No definas `DATABASE_URL` para Neon. En Render Free, el build aplica las
 migraciones; el primer administrador se crea desde una terminal local que
 apunta a Neon, porque Render Free no tiene Shell.
 
-`seed_demo` está limitado al desarrollo local. Los 8 QR definitivos se crean
+`seed_demo` está limitado al desarrollo local. Los QR definitivos se crean
 después de validar la URL estable y el flujo completo.
 
 ## HEIC / HEIF y validación pendiente
@@ -159,7 +162,7 @@ después de validar la URL estable y el flujo completo.
 sintético y el ZIP conserva el archivo original. **Falta validar con un HEIC
 real de iPhone**, desde un celular con datos móviles y sin Wi-Fi.
 
-## Antes de generar los ocho QR
+## Antes de generar los QR
 
 No generar los QR definitivos hasta completar:
 
@@ -170,7 +173,7 @@ No generar los QR definitivos hasta completar:
 5. Generación y descarga del ZIP desde el admin, con hashes verificados.
 
 Después, en **Admin → Mesas**, usá **Descargar QR** para cada mesa guardada y
-escaneá los ocho PNG antes de imprimirlos. **Abrir** y **Copiar enlace** usan
+escaneá todos los PNG antes de imprimirlos. **Abrir** y **Copiar enlace** usan
 la misma URL de invitados que el QR. Editar el número o la misión no cambia el
 enlace. La copia definitiva del ZIP se guarda manualmente en Drive.
 

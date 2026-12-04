@@ -220,7 +220,7 @@ Con un usuario administrador:
    tras reiniciar Render. Cambiar una aprobación y confirmar el aviso de
    desactualización.
 8. Guardar manualmente el ZIP en Drive cuando sea el respaldo definitivo.
-9. Recién entonces generar y probar los ocho QR con la URL final.
+9. Recién entonces generar y probar el QR de cada mesa con la URL final.
 
 ## 7. Operación y seguridad
 

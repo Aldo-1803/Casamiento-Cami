@@ -67,17 +67,17 @@ class AdminTableLinkTests(TestCase):
 
         response = self.client.post(
             add_url,
-            {"number": 3, "mission": "Nueva misión", "is_active": "on", "_continue": "1"},
+            {"number": 9, "mission": "Nueva misión", "is_active": "on", "_continue": "1"},
             follow=True,
         )
-        self.assert_guest_actions(response, Table.objects.get(number=3))
+        self.assert_guest_actions(response, Table.objects.get(number=9))
 
     def test_editing_number_and_mission_keeps_existing_url(self):
         token = self.table.token
         response = self.client.post(
             self.change_url(self.table),
             {
-                "number": 8,
+                "number": 12,
                 "mission": "Misión editada",
                 "is_active": "on",
                 "token": self.other_table.token,
@@ -86,11 +86,48 @@ class AdminTableLinkTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.table.refresh_from_db()
         self.assertEqual(self.table.token, token)
-        self.assertEqual(self.table.number, 8)
+        self.assertEqual(self.table.number, 12)
         self.assertContains(Client().get(self.table.get_absolute_url()), "Misión editada")
         self.assert_guest_actions(self.client.get(self.change_url(self.table)), self.table)
         with closing(self.client.get(self.qr_url(self.table))) as response:
-            self.assertEqual(response["Content-Disposition"], 'attachment; filename="mesa-08.png"')
+            self.assertEqual(response["Content-Disposition"], 'attachment; filename="mesa-12.png"')
+
+    def test_configured_maximum_applies_to_new_numbers_and_can_be_cleared(self):
+        config_url = reverse("admin:album_albumconfig_change", args=[AlbumConfig.load().pk])
+        config_data = {"title": "Álbum de prueba", "max_photos_per_submission": 5}
+        self.assertContains(self.client.get(config_url), "Número máximo de mesa")
+        self.assertEqual(self.client.post(config_url, {**config_data, "max_table_number": 12}).status_code, 302)
+
+        add_url = reverse("admin:album_table_add")
+        data = {"number": 13, "mission": "Nueva misión", "is_active": "on"}
+        for url in (add_url, self.change_url(self.table)):
+            response = self.client.post(url, data)
+            self.assertContains(response, "El número máximo de mesa configurado es 12.")
+        self.assertFalse(Table.objects.filter(number=13).exists())
+        self.assertEqual(self.client.post(add_url, {**data, "number": 12}).status_code, 302)
+
+        self.assertEqual(self.client.post(config_url, {**config_data, "max_table_number": ""}).status_code, 302)
+        self.assertEqual(self.client.post(add_url, data).status_code, 302)
+        self.assertTrue(Table.objects.filter(number=13).exists())
+
+    def test_lower_maximum_keeps_existing_tables_editable_with_same_qr(self):
+        config = AlbumConfig.load()
+        config.max_table_number = 1
+        config.save(update_fields=["max_table_number"])
+
+        table = self.other_table
+        token = table.token
+        response = self.client.post(
+            self.change_url(table), {"number": 2, "mission": "Misión actualizada", "is_active": "on"}
+        )
+        self.assertEqual(response.status_code, 302)
+        table.refresh_from_db()
+        self.assertEqual(table.token, token)
+        self.assertEqual(table.number, 2)
+        self.assertContains(Client().get(table.get_absolute_url()), "Misión actualizada")
+        with closing(self.client.get(self.qr_url(table))) as response:
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Disposition"], 'attachment; filename="mesa-02.png"')
 
     def test_png_uses_each_existing_tables_guest_url_with_white_margin(self):
         for table in (self.table, self.other_table):

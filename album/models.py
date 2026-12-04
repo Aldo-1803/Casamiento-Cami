@@ -73,6 +73,16 @@ class AlbumConfig(models.Model):
             "y el invitado no puede subir más. Valor inicial: 5."
         ),
     )
+    max_table_number = models.PositiveSmallIntegerField(
+        "Número máximo de mesa",
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(1)],
+        help_text=(
+            "Dejalo vacío para no fijar un tope. Se aplica al crear o renumerar mesas desde el admin. "
+            "Las mesas ya guardadas conservan su número y su QR."
+        ),
+    )
     uploads_enabled = models.BooleanField(
         "Subidas abiertas",
         default=True,
@@ -111,7 +121,7 @@ class Table(models.Model):
     number = models.PositiveSmallIntegerField(
         "Número de mesa",
         unique=True,
-        validators=[MinValueValidator(1), MaxValueValidator(8)],
+        validators=[MinValueValidator(1)],
     )
     token = models.UUIDField("Token", default=uuid.uuid4, unique=True, editable=False)
     mission = models.TextField("Misión")
