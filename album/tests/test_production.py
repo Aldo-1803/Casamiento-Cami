@@ -85,6 +85,7 @@ class ProductionSettingsTests(SimpleTestCase):
         result = self._run_settings(
             "from config import settings as s; assert not s.DEBUG; "
             "assert 'album.onrender.com' in s.ALLOWED_HOSTS; db = s.DATABASES['default']; "
+            "assert s.GUEST_SITE_ORIGIN == 'https://casamiento-cami.onrender.com'; "
             "assert db['ENGINE'] == 'django.db.backends.postgresql'; "
             "assert (db['HOST'], db['PASSWORD'], db['NAME'], db['OPTIONS']['sslmode']) "
             "== ('db.internal', 'a@b', 'album', 'require'); "

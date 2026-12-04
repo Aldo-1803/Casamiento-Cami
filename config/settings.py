@@ -42,6 +42,8 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip() or DEV_SECRET_KEY
 RENDER_EXTERNAL_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
 ON_RENDER = bool(RENDER_EXTERNAL_HOSTNAME) or env_bool("RENDER")
 DEBUG = env_bool("DJANGO_DEBUG", not ON_RENDER)
+# Use the canonical public domain for QR cards, regardless of the admin host.
+GUEST_SITE_ORIGIN = "" if DEBUG else "https://casamiento-cami.onrender.com"
 if ON_RENDER and DEBUG:
     raise ImproperlyConfigured("DJANGO_DEBUG debe estar desactivado en Render.")
 if not DEBUG and SECRET_KEY == DEV_SECRET_KEY:

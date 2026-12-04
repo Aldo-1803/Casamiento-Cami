@@ -1,0 +1,15 @@
+{% extends "admin/change_form.html" %}
+
+{% block after_field_sets %}
+  {{ block.super }}
+  <fieldset class="module aligned">
+    <h2>Enlace de invitados</h2>
+    <div class="form-row">
+      {% if add %}
+        <p>Guardá la mesa para obtener su enlace y QR</p>
+      {% elif guest_url %}
+        {% include "admin/album/table/guest_link.html" %}
+      {% endif %}
+    </div>
+  </fieldset>
+{% endblock %}

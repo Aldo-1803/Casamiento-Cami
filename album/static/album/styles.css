@@ -134,6 +134,13 @@ h3 {
   padding-bottom: 14px;
 }
 
+.home-date {
+  margin: 0;
+  color: var(--olive);
+  font-size: 1rem;
+  letter-spacing: 0.06em;
+}
+
 .eyebrow {
   display: flex;
   align-items: center;
@@ -349,32 +356,8 @@ h3 {
   font-size: 0.8rem;
 }
 
-.status-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 18px;
-}
-
-.status {
-  padding: 6px 12px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  font-size: 0.74rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-
-.status-on {
-  border-color: #cdd8c2;
-  background: var(--success-bg);
-  color: var(--success);
-}
-
-.status-off {
-  border-color: var(--line-soft);
-  background: var(--surface-soft);
-  color: var(--muted);
+.home-messages p {
+  margin: 8px 0 0;
 }
 
 .section-heading {
@@ -843,16 +826,6 @@ button.button-secondary:hover:not(:disabled) {
   font-size: 0.88rem;
 }
 
-.admin-link {
-  margin-top: 28px;
-  text-align: center;
-  font-size: 0.88rem;
-}
-
-.admin-link a {
-  color: var(--muted);
-}
-
 code {
   padding: 1px 5px;
   border-radius: 4px;
@@ -877,6 +850,15 @@ code {
 
 .site-footer p {
   margin: 0;
+}
+
+.footer-admin-link {
+  padding: 6px 8px;
+  color: var(--olive);
+  font-size: 0.88rem;
+  letter-spacing: normal;
+  text-transform: none;
+  text-underline-offset: 3px;
 }
 
 .site-footer-leaf {

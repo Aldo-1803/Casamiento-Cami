@@ -1,0 +1,15 @@
+.table-guest-url {
+    overflow-wrap: anywhere;
+}
+
+.table-guest-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem .75rem;
+    margin-top: .25rem;
+}
+
+.table-guest-actions a {
+    white-space: nowrap;
+}

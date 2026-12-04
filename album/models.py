@@ -55,6 +55,12 @@ class AlbumConfig(models.Model):
     """Single global configuration row (pk=1)."""
 
     title = models.CharField("Título", max_length=120, default="Álbum del casamiento")
+    wedding_date = models.DateField(
+        "Fecha del casamiento",
+        blank=True,
+        null=True,
+        help_text="Se muestra en la portada cuando está cargada.",
+    )
     # Kept under its original name to preserve existing data; semantically it
     # is now the total quota per guest, not a per-submission limit.
     max_photos_per_submission = models.PositiveSmallIntegerField(

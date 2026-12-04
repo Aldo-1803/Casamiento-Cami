@@ -1,8 +1,133 @@
-from django.contrib.auth import get_user_model
-from django.urls import reverse
+from contextlib import closing
+from io import BytesIO
+from urllib.parse import urlsplit
+from uuid import UUID
 
-from album.models import AlbumConfig, Photo
+import qrcode
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.test import Client, TestCase, override_settings
+from django.urls import reverse
+from PIL import Image, ImageOps
+
+from album.models import AlbumConfig, Photo, Table
 from album.tests.base import BaseAlbumTestCase
+
+
+@override_settings(GUEST_SITE_ORIGIN="https://casamiento-cami.onrender.com")
+class AdminTableLinkTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin_user = get_user_model().objects.create_superuser(username="admin")
+        cls.table = Table.objects.create(
+            number=1,
+            mission="Misión original",
+            token=UUID("92db7397-8bbe-4ce9-8061-7cd13eb0813a"),
+        )
+        cls.other_table = Table.objects.create(number=2, mission="Otra misión")
+
+    def setUp(self):
+        self.client.force_login(self.admin_user)
+
+    def change_url(self, table):
+        return reverse("admin:album_table_change", args=[table.pk])
+
+    def qr_url(self, table):
+        return reverse("admin:album_table_download_qr", args=[table.pk])
+
+    def guest_url(self, table):
+        return f"https://casamiento-cami.onrender.com/m/{table.token}/"
+
+    def assert_guest_actions(self, response, table):
+        self.assertContains(response, f'<div class="table-guest-url">{self.guest_url(table)}</div>')
+        self.assertContains(response, f'href="{self.guest_url(table)}"')
+        self.assertContains(response, f'<a href="{self.qr_url(table)}">Descargar QR</a>')
+        self.assertContains(response, ">Abrir</a>")
+        self.assertContains(response, ">Copiar enlace</button>")
+
+    def test_list_and_edit_show_guest_urls_and_actions(self):
+        listing = self.client.get(reverse("admin:album_table_changelist"))
+        self.assertContains(listing, "Enlace de invitados")
+        self.assertNotContains(listing, ">Token<")
+        for table in (self.table, self.other_table):
+            self.assert_guest_actions(listing, table)
+            self.assert_guest_actions(self.client.get(self.change_url(table)), table)
+
+    @override_settings(GUEST_SITE_ORIGIN="", ALLOWED_HOSTS=["localhost"])
+    def test_local_link_uses_current_origin(self):
+        response = self.client.get(self.change_url(self.table), HTTP_HOST="localhost:8000")
+        self.assertContains(response, f"http://localhost:8000/m/{self.table.token}/")
+
+    def test_new_table_gets_guest_actions_only_after_saving(self):
+        add_url = reverse("admin:album_table_add")
+        response = self.client.get(add_url)
+        self.assertContains(response, "Guardá la mesa para obtener su enlace y QR")
+        self.assertNotContains(response, "Copiar enlace")
+        self.assertNotContains(response, "Descargar QR")
+
+        response = self.client.post(
+            add_url,
+            {"number": 3, "mission": "Nueva misión", "is_active": "on", "_continue": "1"},
+            follow=True,
+        )
+        self.assert_guest_actions(response, Table.objects.get(number=3))
+
+    def test_editing_number_and_mission_keeps_existing_url(self):
+        token = self.table.token
+        response = self.client.post(
+            self.change_url(self.table),
+            {
+                "number": 8,
+                "mission": "Misión editada",
+                "is_active": "on",
+                "token": self.other_table.token,
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.table.refresh_from_db()
+        self.assertEqual(self.table.token, token)
+        self.assertEqual(self.table.number, 8)
+        self.assertContains(Client().get(self.table.get_absolute_url()), "Misión editada")
+        self.assert_guest_actions(self.client.get(self.change_url(self.table)), self.table)
+        with closing(self.client.get(self.qr_url(self.table))) as response:
+            self.assertEqual(response["Content-Disposition"], 'attachment; filename="mesa-08.png"')
+
+    def test_png_uses_each_existing_tables_guest_url_with_white_margin(self):
+        for table in (self.table, self.other_table):
+            with self.subTest(table=table.number):
+                with closing(self.client.get(self.qr_url(table))) as response:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response["Content-Type"], "image/png")
+                    self.assertEqual(
+                        response["Content-Disposition"], f'attachment; filename="mesa-{table.number:02d}.png"'
+                    )
+                    self.assertIn("no-store", response["Cache-Control"])
+                    png = BytesIO(b"".join(response.streaming_content))
+
+                with Image.open(png) as image:
+                    self.assertEqual(image.format, "PNG")
+                    actual = image.convert("L")
+                    expected = qrcode.make(self.guest_url(table), box_size=12, border=4).get_image().convert("L")
+                    self.assertEqual(actual.size, expected.size)
+                    self.assertEqual(actual.tobytes(), expected.tobytes())
+                    self.assertEqual(
+                        ImageOps.invert(actual).getbbox(), (48, 48, image.width - 48, image.height - 48)
+                    )
+                self.assertContains(Client().get(urlsplit(self.guest_url(table)).path), table.mission)
+
+    def test_qr_download_requires_table_permission(self):
+        url = self.qr_url(self.table)
+        guest_client = Client()
+        self.assertEqual(guest_client.get(url).status_code, 302)
+        staff = get_user_model().objects.create_user(username="staff", is_staff=True)
+        guest_client.force_login(staff)
+        self.assertEqual(guest_client.get(url).status_code, 403)
+        staff.user_permissions.add(
+            Permission.objects.get(content_type__app_label="album", codename="view_table")
+        )
+        with closing(guest_client.get(url)) as response:
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get(reverse("admin:album_table_download_qr", args=[999])).status_code, 404)
 
 
 class AdminReviewTests(BaseAlbumTestCase):

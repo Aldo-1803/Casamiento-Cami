@@ -139,26 +139,30 @@ configurá los mismos destinos de Neon y R2. Reemplazá los valores de ejemplo.
 Estas variables solo duran en esa ventana; no las guardes en un archivo de Git.
 
 ```powershell
+Set-Location 'F:\Casamiento-Cami'
 Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+
 $env:DJANGO_DEBUG = 'False'
 $env:DJANGO_ALLOWED_HOSTS = 'casamiento-cami.onrender.com'
-# Clave temporal para estos comandos locales; no reemplaza la clave de Render.
-$env:DJANGO_SECRET_KEY = .venv\Scripts\python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+$env:DJANGO_SECRET_KEY = .\.venv\Scripts\python.exe -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
 
-$env:POSTGRES_HOST = 'ep-ejemplo-123456.us-east-2.aws.neon.tech'
+$env:POSTGRES_HOST = 'ep-solitary-dust-bdzt90bf.c-8.us-east-2.aws.neon.tech'
 $env:POSTGRES_DB = 'neondb'
 $env:POSTGRES_USER = 'neondb_owner'
-$env:POSTGRES_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Contraseña del rol Neon' -AsSecureString)).Password
+$env:POSTGRES_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Contraseña actual del rol de Neon' -AsSecureString)).Password
 $env:POSTGRES_PORT = '5432'
 $env:POSTGRES_SSLMODE = 'require'
 $env:PGCHANNELBINDING = 'require'
 $env:POSTGRES_CONN_MAX_AGE = '0'
 
-$env:R2_BUCKET = 'casamiento-originales'
+$env:R2_BUCKET = 'casamiento-lucas-cami'
 $env:R2_ACCESS_KEY_ID = Read-Host 'Access Key ID de R2'
 $env:R2_SECRET_ACCESS_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Secret Access Key de R2' -AsSecureString)).Password
-$env:R2_ENDPOINT_URL = 'https://account-id.r2.cloudflarestorage.com'
+$env:R2_ENDPOINT_URL = 'https://988f03b964d5a8f92de6909a7935e3f0.r2.cloudflarestorage.com'
 $env:R2_REGION = 'auto'
+
+.\.venv\Scripts\python.exe manage.py shell -c "from django.db import connection; print(connection.vendor, connection.settings_dict['HOST'], connection.settings_dict['NAME'])"
+.\.venv\Scripts\python.exe manage.py showmigrations album
 
 .venv\Scripts\python manage.py shell -c "from django.db import connection; print(connection.vendor, connection.settings_dict['HOST'], connection.settings_dict['NAME'])"
 .venv\Scripts\python manage.py showmigrations album

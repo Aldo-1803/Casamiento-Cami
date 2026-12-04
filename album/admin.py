@@ -1,9 +1,13 @@
 import logging
+from io import BytesIO
 
+import qrcode
+from django.conf import settings
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect
+from django.template.loader import render_to_string
 from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
@@ -26,6 +30,7 @@ class AlbumConfigAdmin(admin.ModelAdmin):
     )
     fields = (
         "title",
+        "wedding_date",
         "max_photos_per_submission",
         "uploads_enabled",
         "is_published",
@@ -94,12 +99,71 @@ class GuestAdmin(admin.ModelAdmin):
 
 @admin.register(Table)
 class TableAdmin(admin.ModelAdmin):
-    list_display = ("number", "mission_short", "token", "is_active", "photo_count")
+    change_form_template = "admin/album/table/change_form.html"
     list_filter = ("is_active",)
     search_fields = ("number", "mission")
-    readonly_fields = ("token", "created_at")
-    fields = ("number", "mission", "is_active", "token", "created_at")
-    view_on_site = True
+    readonly_fields = ("created_at",)
+    fields = ("number", "mission", "is_active", "created_at")
+    view_on_site = False
+
+    class Media:
+        css = {"all": ("album/admin/table_links.css",)}
+        js = ("album/admin/table_links.js",)
+
+    @staticmethod
+    def _guest_url(request, obj):
+        guest_path = obj.get_absolute_url()
+        if settings.GUEST_SITE_ORIGIN:
+            return settings.GUEST_SITE_ORIGIN + guest_path
+        return request.build_absolute_uri(guest_path)
+
+    def _guest_link_context(self, request, obj):
+        return {
+            "guest_url": self._guest_url(request, obj),
+            "qr_url": reverse("admin:album_table_download_qr", args=[obj.pk]),
+        }
+
+    def get_list_display(self, request):
+        @admin.display(description="Enlace de invitados")
+        def guest_link(obj):
+            return render_to_string(
+                "admin/album/table/guest_link.html", self._guest_link_context(request, obj)
+            )
+
+        return ("number", "mission_short", guest_link, "is_active", "photo_count")
+
+    def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
+        if not add and obj is not None:
+            context.update(self._guest_link_context(request, obj))
+        return super().render_change_form(request, context, add, change, form_url, obj)
+
+    def get_urls(self):
+        return [
+            path(
+                "<int:object_id>/qr/",
+                self.admin_site.admin_view(self.download_qr),
+                name="album_table_download_qr",
+            ),
+        ] + super().get_urls()
+
+    def download_qr(self, request, object_id):
+        if not self.has_view_or_change_permission(request):
+            raise PermissionDenied
+        if request.method != "GET":
+            return HttpResponseNotAllowed(["GET"])
+        obj = get_object_or_404(self.get_queryset(request), pk=object_id)
+        if not self.has_view_or_change_permission(request, obj):
+            raise PermissionDenied
+
+        qr = qrcode.QRCode(box_size=12, border=4)
+        qr.add_data(self._guest_url(request, obj))
+        image = qr.make_image(fill_color="black", back_color="white")
+        png = BytesIO()
+        image.save(png, format="PNG")
+        png.seek(0)
+        return FileResponse(
+            png, content_type="image/png", as_attachment=True, filename=f"mesa-{obj.number:02d}.png"
+        )
 
     @admin.display(description="Misión")
     def mission_short(self, obj):

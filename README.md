@@ -58,8 +58,9 @@ La suite actual tiene **90 tests** y cubre, entre otros:
 
 ## Configuración del álbum
 
-En el admin, “Configuración del álbum” permite:
+En **Panel de los novios → Configuración del álbum** podés:
 
+- Cargar la **fecha del casamiento**. Si la dejás vacía, no se muestra en la portada.
 - Cambiar el **máximo total de fotos por invitado** (1–20; inicial 5).
 - Abrir o cerrar las subidas.
 - Publicar o despublicar la galería.
@@ -166,8 +167,10 @@ No generar los QR definitivos hasta completar:
 4. HEIC real de iPhone.
 5. Generación y descarga del ZIP desde el admin, con hashes verificados.
 
-Después, generar y escanear los ocho QR con la URL final. La copia definitiva
-del ZIP se guarda manualmente en Drive.
+Después, en **Admin → Mesas**, usá **Descargar QR** para cada mesa guardada y
+escaneá los ocho PNG antes de imprimirlos. **Abrir** y **Copiar enlace** usan
+la misma URL de invitados que el QR. Editar el número o la misión no cambia el
+enlace. La copia definitiva del ZIP se guarda manualmente en Drive.
 
 ## Notas de seguridad
 

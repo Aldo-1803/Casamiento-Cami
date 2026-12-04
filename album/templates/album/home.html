@@ -1,24 +1,33 @@
 {% extends "album/base.html" %}
 
-{% block title %}{{ config.title }}{% endblock %}
+{% block title %}Cami &amp; Lucas{% endblock %}
 
 {% block content %}
 <header class="hero hero-home">
-  <p class="eyebrow">Álbum colaborativo</p>
-  <h1>{{ config.title }}</h1>
-  <p class="lead">Cada mesa tiene su misión. Las fotos se comparten en una galería única.</p>
-  <div class="status-row">
-    <span class="status {% if config.is_published %}status-on{% else %}status-off{% endif %}">
-      Galería {% if config.is_published %}publicada{% else %}cerrada{% endif %}
-    </span>
-    <span class="status {% if config.uploads_enabled %}status-on{% else %}status-off{% endif %}">
-      Subidas {% if config.uploads_enabled %}abiertas{% else %}cerradas{% endif %}
-    </span>
-  </div>
+  <p class="eyebrow">Nuestro casamiento</p>
+  <h1>Cami &amp; Lucas</h1>
+  {% if config.wedding_date %}
+    <p class="home-date"><time datetime="{{ config.wedding_date|date:'Y-m-d' }}">{{ config.wedding_date|date:'j \d\e F \d\e Y' }}</time></p>
+  {% endif %}
 </header>
 
-<section class="panel panel-tables">
-  {% if show_table_links %}
+<section class="panel home-messages">
+  <h2>Los recuerdos de la fiesta</h2>
+  {% if config.is_published %}
+    <p>El álbum ya está disponible.</p>
+  {% else %}
+    <p>El álbum estará disponible después del casamiento.</p>
+  {% endif %}
+  {% if not config.uploads_enabled %}
+    <p>Ya no se pueden subir fotos.</p>
+  {% endif %}
+  {% if config.is_published or config.uploads_enabled %}
+    <p class="muted">Escaneá el QR de tu mesa para {% if config.is_published %}ver las fotos{% if config.uploads_enabled %} y compartir las tuyas{% endif %}{% else %}ver tu misión y compartir tus fotos{% endif %}.</p>
+  {% endif %}
+</section>
+
+{% if show_table_links %}
+  <section class="panel panel-tables">
     <h2>Mesas de prueba</h2>
     {% if tables %}
       <ul class="table-list">
@@ -35,12 +44,10 @@
     {% else %}
       <p class="empty">Todavía no hay mesas. Ejecutá <code>python manage.py seed_demo</code>.</p>
     {% endif %}
-  {% else %}
-    <p class="section-kicker">Cómo participar</p>
-    <h2>Álbum colaborativo</h2>
-    <p class="muted">Ingresá con el QR de tu mesa para ver la misión y subir fotos.</p>
-  {% endif %}
-</section>
+  </section>
+{% endif %}
+{% endblock %}
 
-<p class="admin-link"><a href="/admin/">Ir al admin de Django</a></p>
+{% block footer_content %}
+  <a class="footer-admin-link" href="{% url 'admin:index' %}">Panel de los novios</a>
 {% endblock %}
