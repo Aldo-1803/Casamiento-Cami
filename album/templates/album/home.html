@@ -7,7 +7,9 @@
   <p class="eyebrow">Nuestro casamiento</p>
   <h1>Cami &amp; Lucas</h1>
   {% if config.wedding_date %}
-    <p class="home-date"><time datetime="{{ config.wedding_date|date:'Y-m-d' }}">{{ config.wedding_date|date:'j \d\e F \d\e Y' }}</time></p>
+    <p class="home-date">
+      <time datetime="{{ config.wedding_date|date:'Y-m-d' }}">{{ config.wedding_date|date:'j \d\e F \d\e Y' }}</time>
+    </p>
   {% endif %}
 </header>
 
@@ -22,7 +24,16 @@
     <p>Ya no se pueden subir fotos.</p>
   {% endif %}
   {% if config.is_published or config.uploads_enabled %}
-    <p class="muted">Escaneá el QR de tu mesa para {% if config.is_published %}ver las fotos{% if config.uploads_enabled %} y compartir las tuyas{% endif %}{% else %}ver tu misión y compartir tus fotos{% endif %}.</p>
+    <p class="muted">
+      Escaneá el QR de tu mesa para
+      {% if not config.is_published %}
+        ver tu misión y compartir tus fotos.
+      {% elif config.uploads_enabled %}
+        ver las fotos y compartir las tuyas.
+      {% else %}
+        ver las fotos.
+      {% endif %}
+    </p>
   {% endif %}
 </section>
 

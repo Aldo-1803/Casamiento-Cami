@@ -12,10 +12,8 @@ class HomeTests(TestCase):
         self.assertContains(response, "<title>Cami &amp; Lucas</title>")
         self.assertContains(response, "<h1>Cami &amp; Lucas</h1>")
         self.assertContains(response, "Panel de los novios", count=1)
-        self.assertRegex(
-            response.content.decode(),
-            r'(?s)<footer\b[^>]*>.*?<a\b[^>]*href="/admin/">Panel de los novios</a>',
-        )
+        footer = response.content.decode().partition("<footer")[2].partition("</footer>")[0]
+        self.assertRegex(footer, r'<a\b[^>]*href="/admin/">Panel de los novios</a>')
         self.assertNotContains(response, "Ir al admin de Django")
 
     def test_date_is_hidden_until_configured_in_the_panel(self):
@@ -63,6 +61,10 @@ class HomeTests(TestCase):
                 )
                 self.assertContains(response, "Ya no se pueden subir fotos.", count=int(not uploads))
                 if qr_instruction:
-                    self.assertContains(response, f"Escaneá el QR de tu mesa para {qr_instruction}.")
+                    self.assertContains(
+                        response,
+                        f'<p class="muted">Escaneá el QR de tu mesa para {qr_instruction}.</p>',
+                        html=True,
+                    )
                 else:
                     self.assertNotContains(response, "QR de tu mesa")
