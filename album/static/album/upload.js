@@ -2,11 +2,15 @@
   "use strict";
 
   const form = document.getElementById("upload-form");
-  if (!form) {
+  if (!form || typeof fetch !== "function" || typeof FormData === "undefined") {
     return;
   }
 
-  const input = document.getElementById("photos");
+  const galleryInput = document.getElementById("photos");
+  const cameraInput = document.getElementById("camera-photo");
+  const galleryButton = document.getElementById("gallery-button");
+  const cameraButton = document.getElementById("camera-button");
+  const previews = document.getElementById("photo-previews");
   const button = document.getElementById("upload-button");
   const clearButton = document.getElementById("clear-button");
   const info = document.getElementById("selection-info");
@@ -18,9 +22,42 @@
   let uploading = false;
   let retryFailed = false;
   let uploadsEnabled = true;
+  let selection = [];
+  let source = null;
+  const previewUrls = [];
 
-  function selectedFiles() {
-    return Array.from(input.files || []);
+  function replaceSelection(files, newSource) {
+    selection = files;
+    source = files.length ? newSource : null;
+
+    previews.textContent = "";
+    while (previewUrls.length) {
+      URL.revokeObjectURL(previewUrls.pop());
+    }
+    previews.hidden = files.length === 0;
+    files.forEach(function (file) {
+      const item = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = file.name;
+      if (source === "camera") {
+        item.className = "camera-preview";
+      }
+      if (typeof URL.createObjectURL === "function") {
+        const image = document.createElement("img");
+        image.alt = "";
+        image.loading = source === "camera" ? "eager" : "lazy";
+        image.addEventListener("error", function () {
+          image.remove();
+          name.textContent = file.name + " — Vista previa no disponible.";
+        });
+        const url = URL.createObjectURL(file);
+        previewUrls.push(url);
+        image.src = url;
+        item.appendChild(image);
+      }
+      item.appendChild(name);
+      previews.appendChild(item);
+    });
   }
 
   function updateQuotaDisplay() {
@@ -57,19 +94,20 @@
     if (uploading) {
       button.textContent = "Subiendo...";
     } else {
-      button.textContent = retryFailed ? "Reenviar fallidas" : "Subir fotos";
+      button.textContent = source === "camera" ? "Subir foto" :
+        (retryFailed ? "Reenviar fallidas" : "Subir fotos");
     }
   }
 
   function updateSelection() {
-    const count = selectedFiles().length;
+    const count = selection.length;
     const tooMany = count > remainingPhotos;
     if (!uploadsEnabled) {
       info.textContent = "Las subidas están cerradas. Volvé al inicio para ver la galería.";
     } else if (count === 0 && remainingPhotos <= 0) {
       info.textContent = "Ya usaste todo tu cupo. No podés subir más fotos.";
     } else if (count === 0) {
-      info.textContent = "No seleccionaste fotos todavía.";
+      info.textContent = "Sacá una foto o elegí de la galería. No se enviará nada hasta que confirmes.";
     } else if (tooMany) {
       if (remainingPhotos === 0) {
         info.textContent = "Ya usaste todo tu cupo. No podés subir más fotos.";
@@ -91,30 +129,17 @@
     info.classList.toggle("error-text", tooMany);
     button.disabled =
       uploading || count === 0 || tooMany || remainingPhotos <= 0 || !uploadsEnabled;
+    cameraButton.disabled = uploading || remainingPhotos <= 0 || !uploadsEnabled;
+    galleryButton.disabled = cameraButton.disabled;
+    cameraButton.textContent = source === "camera" ? "Volver a sacar" : "Sacar foto";
     clearButton.hidden = count === 0;
+    clearButton.disabled = uploading;
     updateButtonLabel();
   }
 
   function setUploading(value) {
     uploading = value;
-    button.disabled = value;
-    updateButtonLabel();
-  }
-
-  function setInputFiles(files) {
-    try {
-      if (typeof DataTransfer === "undefined") {
-        return false;
-      }
-      const transfer = new DataTransfer();
-      files.forEach(function (file) {
-        transfer.items.add(file);
-      });
-      input.files = transfer.files;
-      return true;
-    } catch (error) {
-      return false;
-    }
+    updateSelection();
   }
 
   function resultActions(canUploadMore, retainedFailed) {
@@ -225,18 +250,32 @@
   }
 
   function clearSelection() {
-    input.value = "";
+    replaceSelection([], null);
     retryFailed = false;
     updateSelection();
   }
 
-  input.addEventListener("change", function () {
-    // A manual selection starts a new batch. Remove the previous result and
-    // its "retry failed" action so it cannot be confused with these files.
-    retryFailed = false;
-    results.innerHTML = "";
-    updateSelection();
-  });
+  function connectPicker(input, trigger, pickerSource) {
+    trigger.addEventListener("click", function () {
+      input.click();
+    });
+    input.addEventListener("change", function () {
+      const files = Array.from(input.files || []);
+      // The inputs are temporary pickers. Clearing one allows choosing the same
+      // file again; cancelling (including an empty change) keeps the preview.
+      input.value = "";
+      if (uploading || files.length === 0) {
+        return;
+      }
+      replaceSelection(pickerSource === "camera" ? files.slice(0, 1) : files, pickerSource);
+      retryFailed = false;
+      results.innerHTML = "";
+      updateSelection();
+    });
+  }
+
+  connectPicker(cameraInput, cameraButton, "camera");
+  connectPicker(galleryInput, galleryButton, "gallery");
 
   clearButton.addEventListener("click", function () {
     clearSelection();
@@ -264,18 +303,16 @@
       if (uploadSection && typeof uploadSection.scrollIntoView === "function") {
         uploadSection.scrollIntoView({ behavior: "smooth", block: "start" });
       }
-      if (typeof input.focus === "function") {
-        input.focus({ preventScroll: true });
-      }
+      galleryButton.focus({ preventScroll: true });
     }
   });
 
   form.addEventListener("submit", async function (event) {
     event.preventDefault();
-    if (uploading) {
+    if (uploading || !uploadsEnabled) {
       return;
     }
-    const files = selectedFiles();
+    const files = selection;
     if (!files.length) {
       info.textContent = "Seleccioná al menos una foto.";
       info.classList.add("error-text");
@@ -340,20 +377,9 @@
         canUploadMore &&
         failedFiles.length > 0 &&
         failedFiles.length <= remainingPhotos;
-      let retainedFailed = false;
-
       if (canRetainFailed) {
-        if (savedCount > 0) {
-          retainedFailed = setInputFiles(failedFiles);
-          if (!retainedFailed) {
-            clearSelection();
-          }
-        } else {
-          // Every submitted file failed, so the current selection is exactly
-          // the set that can be retried.
-          retainedFailed = failedFiles.length === files.length;
-        }
-        retryFailed = retainedFailed;
+        replaceSelection(failedFiles, source);
+        retryFailed = true;
       } else if (savedCount > 0 || hasFailed) {
         // Never keep saved photos selected. If there are more failed photos
         // than remaining quota, ask the guest to choose which ones to retry.
@@ -364,8 +390,7 @@
         updateSelection();
       }
 
-      renderResults(data, { retainedFailed: retainedFailed });
-      updateSelection();
+      renderResults(data, { retainedFailed: canRetainFailed });
     } catch (error) {
       renderResults(
         {
@@ -375,10 +400,14 @@
       );
     } finally {
       setUploading(false);
-      updateSelection();
     }
   });
 
+  replaceSelection(Array.from(galleryInput.files || []), "gallery");
+  galleryInput.value = "";
+  document.getElementById("gallery-fallback").hidden = true;
+  cameraButton.hidden = false;
+  galleryButton.hidden = false;
   updateQuotaDisplay();
   updateSelection();
 })();

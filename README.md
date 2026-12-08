@@ -43,7 +43,20 @@ http://127.0.0.1:8000/m/<token>/
 python manage.py test album -v 2
 ```
 
-La suite actual tiene **90 tests** y cubre, entre otros:
+Para probar los selectores de cámara y galería en un navegador (opcional):
+
+```powershell
+python -m pip install playwright
+python -m playwright install chromium
+$env:RUN_BROWSER_TESTS = '1'
+python manage.py test album.tests.test_upload_browser
+Remove-Item Env:RUN_BROWSER_TESTS
+```
+
+Estas pruebas simulan la captura del archivo y la cancelación; no usan una
+cámara real.
+
+La suite de Django cubre, entre otros:
 
 - Cupo inicial 5 y cambio a 3 desde el admin.
 - Rechazo entero del lote que supera las fotos disponibles del invitado.

@@ -60,6 +60,12 @@ class UploadQuotaTests(BaseAlbumTestCase):
         self.assertContains(response, 'class="js-remaining">3</strong>')
         self.assertContains(response, 'class="js-max">3</strong>')
 
+    def test_form_keeps_a_native_gallery_picker_and_a_separate_camera_input(self):
+        response = self.client.get(reverse("album:table_detail", args=[self.table1.token]))
+        self.assertContains(response, 'enctype="multipart/form-data"')
+        self.assertContains(response, '<input type="file" id="photos" name="photos" accept="image/*" multiple>', html=True)
+        self.assertContains(response, '<input type="file" id="camera-photo" accept="image/*" capture="environment" hidden>', html=True)
+
     def test_multiple_batches_are_allowed_while_quota_remains(self):
         self.config.max_photos_per_submission = 10
         self.config.save()

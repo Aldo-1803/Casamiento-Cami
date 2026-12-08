@@ -67,9 +67,9 @@
         data-home-url="{% url 'album:table_detail' table.token %}"
       >
         {% csrf_token %}
-        <label class="file-picker" for="photos">
+        <label id="gallery-fallback" class="file-picker" for="photos">
           <span class="file-picker-icon" aria-hidden="true"></span>
-          <span class="file-picker-title">Elegir fotos</span>
+          <span class="file-picker-title">Elegir de la galería</span>
           <span class="file-picker-hint">Podés seleccionar varias a la vez</span>
           <input
             type="file"
@@ -79,8 +79,12 @@
             multiple
           >
         </label>
+        <input type="file" id="camera-photo" accept="image/*" capture="environment" hidden>
+        <ul id="photo-previews" class="photo-previews" aria-label="Vista previa de las fotos seleccionadas" hidden></ul>
         <p id="selection-info" class="selection-info" aria-live="polite">Elegí las fotos y después presioná «Subir fotos».</p>
         <div class="button-row">
+          <button id="camera-button" type="button" class="button-secondary" hidden>Sacar foto</button>
+          <button id="gallery-button" type="button" class="button-secondary" hidden>Elegir de la galería</button>
           <button id="upload-button" type="submit">Subir fotos</button>
           <button id="clear-button" type="button" class="button-secondary" hidden>Limpiar selección</button>
         </div>
