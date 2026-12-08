@@ -1,0 +1,11 @@
+{% extends "admin/change_form.html" %}
+
+{% block after_field_sets %}
+  {{ block.super }}
+  {% if quota_actions or photos_url %}
+    <div class="form-row">
+      {% if quota_actions %}<p>{{ quota_actions }}</p>{% endif %}
+      {% if photos_url %}<p><a href="{{ photos_url }}">Ver fotos del invitado</a></p>{% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

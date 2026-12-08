@@ -85,13 +85,27 @@ mesas. El cupo usado se guarda en la tabla `Guest`, no solo en la cookie.
 - El máximo del admin es un cupo total para todo el casamiento, no por envío.
 - Si el invitado selecciona más fotos de las que le quedan, se rechaza el lote
   completo y no se guarda ninguna.
-- Solo consumen cupo las fotos guardadas correctamente.
+- Las subidas en curso reservan lugares por lote. Cada foto guardada convierte
+  su reserva en un descuento; las fallidas liberan sus lugares al cerrar el lote.
+- Si un proceso de subida se interrumpe, los lugares pendientes dejan de
+  reservarse 15 minutos después de reservar el lote o guardar su última foto.
+  Una subida que intenta guardar después del vencimiento no puede usar la reserva.
 - Aprobar o rechazar una foto en el admin no devuelve cupo.
-- La reserva usa un `UPDATE` condicional atómico.
+- Reservar, guardar una foto y ajustar el cupo se coordinan por invitado en la
+  base de datos. No se mantiene el bloqueo durante el guardado de archivos.
 - Otro navegador u otro dispositivo obtiene un invitado nuevo.
 
 Las fotos existentes antes de la migración de cupo se conservan y no se imputan
 al cupo de ningún invitado nuevo.
+
+En **Admin → Invitados**, con permiso de cambiar invitados, podés **Reiniciar
+cupo** o **Devolver lugares** para un invitado. El reinicio pone el usado en cero
+y conserva las reservas en curso, sus fotos y sus estados. Antes de confirmar,
+el panel muestra fotos guardadas, lugares usados, reservas vigentes y vencidas
+(si hay). El **Historial** registra quién ajustó el cupo, cuándo y cuánto cambió.
+El contador previo a esta versión se conserva: no se puede identificar una
+reserva vieja restando las fotos del contador, porque las fotos borradas también
+pudieron consumir cupo. Devolvé solo los lugares de un descuento verificado.
 
 ## Almacenamiento privado
 

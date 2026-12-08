@@ -1,4 +1,5 @@
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -6,7 +7,7 @@ from django.test import Client
 from django.urls import reverse
 
 from album.models import Guest, Photo
-from album.services.quota import release_guest_quota, reserve_guest_quota
+from album.services.quota import release_guest_quota, reserve_guest_quota, with_reserved_quota
 from album.tests.base import BaseAlbumTestCase
 
 
@@ -199,22 +200,21 @@ class GuestQuotaTests(BaseAlbumTestCase):
 
     def test_quota_reservation_is_atomic_and_releases_failed_slots(self):
         guest = Guest.objects.create()
-        self.assertTrue(reserve_guest_quota(guest.pk, 2, 2))
-        self.assertFalse(reserve_guest_quota(guest.pk, 1, 2))
+        first, second, third = uuid4(), uuid4(), uuid4()
+        self.assertTrue(reserve_guest_quota(guest.pk, first, 1, 2))
+        self.assertTrue(reserve_guest_quota(guest.pk, second, 1, 2))
+        self.assertFalse(reserve_guest_quota(guest.pk, third, 1, 2))
 
-        guest.refresh_from_db()
-        self.assertEqual(guest.used_photos, 2)
-
-        release_guest_quota(guest.pk, 1)
-        guest.refresh_from_db()
-        self.assertEqual(guest.used_photos, 1)
-        self.assertTrue(reserve_guest_quota(guest.pk, 1, 2))
-
-        guest.refresh_from_db()
-        self.assertEqual(guest.used_photos, 2)
+        snapshot = with_reserved_quota().get(pk=guest.pk)
+        self.assertEqual((snapshot.used_photos, snapshot.reserved_photos), (0, 2))
+        release_guest_quota(guest.pk, first)
+        release_guest_quota(guest.pk, first)  # Cannot release another batch's slot.
+        snapshot = with_reserved_quota().get(pk=guest.pk)
+        self.assertEqual((snapshot.used_photos, snapshot.reserved_photos), (0, 1))
+        self.assertTrue(reserve_guest_quota(guest.pk, third, 1, 2))
 
     def test_reserving_more_than_the_maximum_does_not_change_the_counter(self):
         guest = Guest.objects.create()
-        self.assertFalse(reserve_guest_quota(guest.pk, 3, 2))
-        guest.refresh_from_db()
-        self.assertEqual(guest.used_photos, 0)
+        self.assertFalse(reserve_guest_quota(guest.pk, uuid4(), 3, 2))
+        snapshot = with_reserved_quota().get(pk=guest.pk)
+        self.assertEqual((snapshot.used_photos, snapshot.reserved_photos), (0, 0))

@@ -240,6 +240,9 @@ Con un usuario administrador:
   servicio Free con mucho tráfico saliente hacia servicios externos, incluidos
   Neon y R2. El límite de 30 días de Render Postgres Free no aplica a Neon.
 - No generar los QR hasta validar URL, móvil con datos, HEIC real y ZIP.
+- Al actualizar desde una versión anterior a `0008_guest_quota_reservations`, si
+  el álbum está en uso, cerrá las subidas y esperá a que terminen los envíos antes
+  del deploy. La versión anterior no distinguía las reservas del cupo usado.
 
 La generación desde el admin es síncrona. Si un ZIP grande supera el tiempo
 de la petición, ejecutá el comando desde tu equipo con el mismo entorno

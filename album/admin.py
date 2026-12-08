@@ -5,16 +5,20 @@ import qrcode
 from django import forms
 from django.conf import settings
 from django.contrib import admin, messages
+from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
+from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
 from album.models import AlbumConfig, ExportBatch, Guest, Photo, Table
 from album.services.exports import ExportError, approved_photos_queryset, generate_export
+from album.services.quota import lock_guest_quota, with_reserved_quota, write_used_quota
 
 logger = logging.getLogger(__name__)
 
@@ -77,12 +81,29 @@ class AlbumConfigAdmin(admin.ModelAdmin):
         self._set_state(request, queryset, uploads=False, description="Subidas cerradas")
 
 
+class QuotaConfirmationForm(forms.Form):
+    snapshot = forms.CharField(widget=forms.HiddenInput)
+    reason = forms.CharField(label="Motivo (opcional)", max_length=250, required=False)
+
+
+class QuotaRefundForm(QuotaConfirmationForm):
+    amount = forms.IntegerField(label="Lugares a devolver", min_value=1)
+    field_order = ("amount", "reason")
+
+
 @admin.register(Guest)
 class GuestAdmin(admin.ModelAdmin):
-    list_display = ("short_id", "used_photos", "photo_count", "created_at", "updated_at")
-    readonly_fields = ("id", "used_photos", "created_at", "updated_at")
-    fields = ("id", "used_photos", "created_at", "updated_at")
+    change_form_template = "admin/album/guest/change_form.html"
+    list_display = ("short_id", "used_photos", "reserved_photos", "photo_count", "created_at", "updated_at")
+    fields = readonly_fields = ("id", "used_photos", "reserved_photos", "photo_count", "created_at", "updated_at")
     search_fields = ("id",)
+
+    def get_queryset(self, request):
+        return with_reserved_quota(super().get_queryset(request))
+
+    def get_list_display(self, request):
+        fields = super().get_list_display(request)
+        return (*fields, "quota_actions") if self.can_adjust_quota(request) else fields
 
     @admin.display(description="Invitado")
     def short_id(self, obj):
@@ -92,11 +113,116 @@ class GuestAdmin(admin.ModelAdmin):
     def photo_count(self, obj):
         return obj.photos.count()
 
+    @admin.display(description="Lugares reservados en curso", ordering="reserved_photos")
+    def reserved_photos(self, obj):
+        return obj.reserved_photos
+
+    @admin.display(description="Ajustar cupo")
+    def quota_actions(self, obj):
+        return format_html(
+            '<a href="{}">Reiniciar cupo</a> · <a href="{}">Devolver lugares</a>',
+            reverse("admin:album_guest_reset_quota", args=[obj.pk]),
+            reverse("admin:album_guest_refund_quota", args=[obj.pk]),
+        )
+
+    def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
+        if obj is not None:
+            if self.can_adjust_quota(request):
+                context["quota_actions"] = self.quota_actions(obj)
+            if self.admin_site.get_model_admin(Photo).has_view_or_change_permission(request):
+                context["photos_url"] = reverse("admin:album_photo_changelist", query={"guest__id__exact": obj.pk})
+        return super().render_change_form(request, context, add, change, form_url, obj)
+
     def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        # Do not let the standard change form save a stale Guest instance.
         return False
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+    def can_adjust_quota(self, request):
+        return request.user.has_perm("album.change_guest")
+
+    def get_urls(self):
+        view = self.admin_site.admin_view(self.adjust_quota)
+        return [
+            path("<uuid:guest_id>/reiniciar-cupo/", view, {"reset": True}, name="album_guest_reset_quota"),
+            path("<uuid:guest_id>/devolver-cupo/", view, {"reset": False}, name="album_guest_refund_quota"),
+        ] + super().get_urls()
+
+    @staticmethod
+    def quota_snapshot(guest, maximum, reset):
+        return [str(guest.pk), guest.quota_revision, guest.used_photos, guest.reserved_photos, maximum, reset]
+
+    def adjust_quota(self, request, guest_id, reset):
+        if not self.can_adjust_quota(request):
+            raise PermissionDenied
+        if request.method not in {"GET", "POST"}:
+            return HttpResponseNotAllowed(["GET", "POST"])
+
+        guest = get_object_or_404(with_reserved_quota(include_expired=True), pk=guest_id)
+        maximum = AlbumConfig.load().max_photos_per_submission
+        form_class = QuotaConfirmationForm if reset else QuotaRefundForm
+        title = "Reiniciar cupo" if reset else "Devolver lugares"
+        salt = "album.guest.quota"
+        status = 200
+        initial = {}
+        form = form_class(request.POST) if request.method == "POST" else None
+        if form is not None and form.is_valid():
+            try:
+                confirmed = signing.loads(form.cleaned_data["snapshot"], salt=salt, max_age=900)
+            except signing.BadSignature:
+                confirmed = None
+
+            with transaction.atomic():
+                guest = lock_guest_quota(guest_id, include_expired=True)
+                maximum = AlbumConfig.load().max_photos_per_submission
+                amount = guest.used_photos if reset else form.cleaned_data["amount"]
+                if confirmed != self.quota_snapshot(guest, maximum, reset):
+                    self.message_user(
+                        request, "El estado del cupo cambió o la confirmación venció. Revisalo y volvé a confirmar.",
+                        messages.WARNING,
+                    )
+                    initial = form.cleaned_data.copy()
+                    form = None
+                    status = 409
+                elif amount > guest.used_photos:
+                    form.add_error("amount", "No podés devolver más lugares que los usados.")
+                else:
+                    after = guest.used_photos - amount
+                    write_used_quota(guest.pk, after)
+                    description = f"{title}: {amount} lugares devueltos; cupo usado: {guest.used_photos} → {after}."
+                    if form.cleaned_data["reason"]:
+                        description += f" Motivo: {form.cleaned_data['reason']}"
+                    self.log_change(request, guest, description)
+                    available = max(0, maximum - after - guest.reserved_photos)
+                    self.message_user(request, f"Cupo ajustado. Lugares disponibles: {available}.", messages.SUCCESS)
+                    return redirect("admin:album_guest_change", guest.pk)
+
+        if form is None:
+            initial["snapshot"] = signing.dumps(self.quota_snapshot(guest, maximum, reset), salt=salt)
+            form = form_class(initial=initial)
+        request.current_app = self.admin_site.name
+        return TemplateResponse(
+            request,
+            "admin/album/guest/adjust_quota.html",
+            {
+                **self.admin_site.each_context(request),
+                "title": title,
+                "opts": self.model._meta,
+                "original": guest,
+                "form": form,
+                "reset": reset,
+                "maximum": maximum,
+                "available": max(0, maximum - guest.used_photos - guest.reserved_photos),
+                "available_after_reset": max(0, maximum - guest.reserved_photos),
+                "photo_count": guest.photos.count(),
+            },
+            status=status,
+        )
 
 
 class TableAdminForm(forms.ModelForm):

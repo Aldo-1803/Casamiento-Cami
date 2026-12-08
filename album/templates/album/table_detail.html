@@ -101,6 +101,8 @@
           foto{{ config.max_photos_per_submission|pluralize:"s" }} y ya usaste
           {{ guest.used_photos }}. Tus fotos anteriores se conservan, pero no podés subir más.
         </p>
+      {% elif guest.reserved_photos and guest.used_photos < config.max_photos_per_submission %}
+        <p>Hay lugares reservados por subidas en curso. Esperá a que terminen y recargá esta página.</p>
       {% else %}
         <p>
           Usaste {{ guest.used_photos }} de {{ config.max_photos_per_submission }}

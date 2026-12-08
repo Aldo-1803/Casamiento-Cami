@@ -1,0 +1,40 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+  <div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">Inicio</a> ›
+    <a href="{% url 'admin:album_guest_changelist' %}">Invitados</a> ›
+    <a href="{% url 'admin:album_guest_change' original.pk %}">{{ original }}</a> › {{ title }}
+  </div>
+{% endblock %}
+
+{% block content %}
+  <h2>Invitado: {{ original.pk }}</h2>
+  <dl>
+    <dt>Cupo usado</dt><dd>{{ original.used_photos }}</dd>
+    <dt>Fotos guardadas (incluye las anteriores a otros ajustes)</dt><dd>{{ photo_count }}</dd>
+    <dt>Lugares reservados por subidas en curso</dt><dd>{{ original.reserved_photos }}</dd>
+    {% if original.expired_slots %}
+      <dt>Lugares de reservas vencidas (ya no descuentan cupo)</dt><dd>{{ original.expired_slots }}</dd>
+    {% endif %}
+    <dt>Límite total</dt><dd>{{ maximum }}</dd>
+    <dt>Disponible ahora</dt><dd>{{ available }}</dd>
+    {% if reset %}
+      <dt>Disponible después de confirmar</dt><dd>{{ available_after_reset }}</dd>
+    {% endif %}
+  </dl>
+  <p>El ajuste solo afecta a este invitado. Sus fotos, estados e identificación se conservan.</p>
+  {% if reset %}
+    <p>El cupo usado quedará en 0. Las reservas en curso se mantienen y solo se cobran si se guarda la foto.</p>
+  {% else %}
+    <p>Devolvé solo los lugares de un descuento que hayas verificado. Las reservas en curso no se pueden devolver manualmente.</p>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="submit-row">
+      <input type="submit" value="Confirmar: {{ title }}" class="default">
+      <a href="{% url 'admin:album_guest_change' original.pk %}">Cancelar</a>
+    </div>
+  </form>
+{% endblock %}

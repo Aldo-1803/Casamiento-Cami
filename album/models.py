@@ -145,6 +145,7 @@ class Guest(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     used_photos = models.PositiveIntegerField("Fotos usadas", default=0, editable=False)
+    quota_revision = models.PositiveBigIntegerField(default=0, editable=False)
     created_at = models.DateTimeField("Creado", auto_now_add=True)
     updated_at = models.DateTimeField("Actualizado", auto_now=True)
 
@@ -154,6 +155,17 @@ class Guest(models.Model):
 
     def __str__(self):
         return f"Invitado {str(self.pk)[:8]}"
+
+
+class GuestQuotaReservation(models.Model):
+    # The reservation ID is also the batch ID on its photos.
+    id = models.UUIDField(primary_key=True, editable=False)
+    guest = models.ForeignKey(Guest, on_delete=models.CASCADE, related_name="quota_reservations")
+    pending = models.PositiveSmallIntegerField()
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        indexes = [models.Index(fields=["guest", "expires_at"], name="quota_guest_expiry_idx")]
 
 
 class Photo(models.Model):

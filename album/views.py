@@ -11,7 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from album.models import AlbumConfig, Guest, Photo, Table
 from album.services.images import PhotoValidationError, process_upload, save_photo
-from album.services.quota import release_guest_quota, reserve_guest_quota
+from album.services.quota import release_guest_quota, reserve_guest_quota, with_reserved_quota
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ def _approved_photos():
 
 
 def _remaining_photos(config, guest) -> int:
-    return max(0, config.max_photos_per_submission - guest.used_photos)
+    return max(0, config.max_photos_per_submission - guest.used_photos - guest.reserved_photos)
 
 
 def _guest_from_request(request):
@@ -51,10 +51,12 @@ def _guest_from_request(request):
         except (AttributeError, TypeError, ValueError):
             guest_id = None
         if guest_id:
-            guest = Guest.objects.filter(pk=guest_id).first()
+            guest = with_reserved_quota().filter(pk=guest_id).first()
             if guest is not None:
                 return guest, False
-    return Guest.objects.create(), True
+    guest = Guest.objects.create()
+    guest.reserved_photos = 0
+    return guest, True
 
 
 def _attach_guest_cookie(response, guest, created):
@@ -116,6 +118,8 @@ def _quota_error_message(config, guest, *, selected):
             f"Ya usaste todo tu cupo de {maximum} {max_unit}. No podés subir más. "
             "Tus fotos anteriores se conservan."
         )
+    if not remaining and guest.reserved_photos:
+        return "Tu cupo disponible está reservado por subidas en curso. Esperá y volvé a intentar."
     return (
         f"Te quedan {remaining} {remaining_unit} de tu cupo total de {maximum}. "
         f"Seleccionaste {selected}. Ajustá la cantidad y volvé a enviar. "
@@ -339,7 +343,7 @@ def upload_photos(request, token):
     # the images were being processed.
     config = AlbumConfig.load()
     if not prepared:
-        guest.refresh_from_db()
+        guest = with_reserved_quota().get(pk=guest.pk)
         results = {"saved": [], "failed": failed}
         if wants_json:
             response = JsonResponse(
@@ -364,14 +368,14 @@ def upload_photos(request, token):
             results=results,
         )
 
-    reserved_count = len(prepared)
     if not reserve_guest_quota(
         guest.pk,
-        reserved_count,
+        batch_id,
+        len(prepared),
         config.max_photos_per_submission,
     ):
         # Another request from this guest consumed the remaining quota first.
-        guest.refresh_from_db()
+        guest = with_reserved_quota().get(pk=guest.pk)
         return error_response(
             _quota_error_message(config, guest, selected=len(files)),
             409,
@@ -380,7 +384,6 @@ def upload_photos(request, token):
         )
 
     saved = []
-    saved_count = 0
     try:
         for index, uploaded_file, processed, display_name in prepared:
             try:
@@ -392,7 +395,6 @@ def upload_photos(request, token):
                     processed=processed,
                 )
                 saved.append({"index": index, "name": display_name, "id": str(photo.pk)})
-                saved_count += 1
             except Exception:
                 logger.exception(
                     "Error inesperado guardando una foto de la mesa %s",
@@ -405,15 +407,10 @@ def upload_photos(request, token):
                         "error": "No se pudo guardar la foto. Intentá de nuevo.",
                     }
                 )
-    except Exception:
-        release_guest_quota(guest.pk, reserved_count - saved_count)
-        raise
+    finally:
+        release_guest_quota(guest.pk, batch_id)
 
-    # Failed saves do not consume quota.
-    if saved_count < reserved_count:
-        release_guest_quota(guest.pk, reserved_count - saved_count)
-
-    guest.refresh_from_db()
+    guest = with_reserved_quota().get(pk=guest.pk)
     config = AlbumConfig.load()
     results = {"saved": saved, "failed": failed}
     if wants_json:

@@ -6,10 +6,10 @@ from dataclasses import dataclass
 
 from django.conf import settings
 from django.core.files.base import ContentFile
-from django.db import transaction
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from album.models import Photo
+from album.services.quota import commit_reserved_photo
 
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "HEIF", "HEIC"}
 
@@ -146,20 +146,14 @@ def save_photo(table, uploaded_file, batch_id, *, guest=None, processed=None) ->
     )
 
     try:
-        with transaction.atomic():
-            uploaded_file.seek(0)
-            photo.original.save(filename, uploaded_file, save=False)
-            photo.display.save(
-                "display.jpg",
-                ContentFile(processed.display_bytes),
-                save=False,
-            )
-            photo.thumbnail.save(
-                "thumb.jpg",
-                ContentFile(processed.thumbnail_bytes),
-                save=False,
-            )
+        uploaded_file.seek(0)
+        photo.original.save(filename, uploaded_file, save=False)
+        photo.display.save("display.jpg", ContentFile(processed.display_bytes), save=False)
+        photo.thumbnail.save("thumb.jpg", ContentFile(processed.thumbnail_bytes), save=False)
+        if guest is None:
             photo.save()
+        else:
+            commit_reserved_photo(photo)
     except Exception:
         # Storage is not transactional: remove any file already written.
         for field in (photo.original, photo.display, photo.thumbnail):
